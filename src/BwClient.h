@@ -11,6 +11,7 @@ class BwClient final : public VaultProvider
 {
 public:
     BwClient();
+    ~BwClient() override;
 
     QString providerId() const override;
     bool hasSession() const override;

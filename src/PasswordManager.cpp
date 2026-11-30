@@ -202,27 +202,44 @@ VaultAuthDescriptor PasswordManager::authDescriptor(VaultAuthStage stage) const
 
 QString PasswordManager::activityText(VaultActivity activity) const
 {
-    const bool proton = providerId() == ProtonPassId;
+    const QString id = providerId();
+    const bool proton = id == ProtonPassId;
+    const bool bitwarden = id == BitwardenId;
     switch (activity) {
     case VaultActivity::Preparing:
-        return proton ? quickText("Proton Pass 준비 중...", "Preparing Proton Pass...")
-                      : quickText("Bitwarden 준비 중...", "Preparing Bitwarden...");
+        if (proton)
+            return quickText("Proton Pass 준비 중...", "Preparing Proton Pass...");
+        if (bitwarden)
+            return quickText("Bitwarden 준비 중...", "Preparing Bitwarden...");
+        return quickText("%1 준비 중...", "Preparing %1...").arg(displayName());
     case VaultActivity::LoadingItems:
-        return proton ? quickText("Proton Pass 항목 불러오는 중...", "Loading Proton Pass items...")
-                      : quickText("Bitwarden 항목 불러오는 중...", "Loading Bitwarden items...");
+        if (proton)
+            return quickText("Proton Pass 항목 불러오는 중...", "Loading Proton Pass items...");
+        if (bitwarden)
+            return quickText("Bitwarden 항목 불러오는 중...", "Loading Bitwarden items...");
+        return quickText("%1 항목 불러오는 중...", "Loading %1 items...").arg(displayName());
     case VaultActivity::Syncing:
-        return proton ? quickText("Proton Pass 동기화 중...", "Syncing Proton Pass...")
-                      : quickText("Bitwarden 동기화 중...", "Syncing Bitwarden...");
+        if (proton)
+            return quickText("Proton Pass 동기화 중...", "Syncing Proton Pass...");
+        if (bitwarden)
+            return quickText("Bitwarden 동기화 중...", "Syncing Bitwarden...");
+        return quickText("%1 동기화 중...", "Syncing %1...").arg(displayName());
     case VaultActivity::LoggingIn:
         return quickText("%1 로그인 중...", "Logging in to %1...").arg(displayName());
     case VaultActivity::Unlocking:
         return quickText("%1 잠금 해제 중...", "Unlocking %1...").arg(displayName());
     case VaultActivity::StatusUnavailable:
-        return proton ? quickText("Proton Pass 상태를 확인하지 못했습니다.", "Could not check Proton Pass status.")
-                      : quickText("Bitwarden 상태를 확인하지 못했습니다.", "Could not check Bitwarden status.");
+        if (proton)
+            return quickText("Proton Pass 상태를 확인하지 못했습니다.", "Could not check Proton Pass status.");
+        if (bitwarden)
+            return quickText("Bitwarden 상태를 확인하지 못했습니다.", "Could not check Bitwarden status.");
+        return quickText("%1 상태를 확인하지 못했습니다.", "Could not check %1 status.").arg(displayName());
     case VaultActivity::SessionRequired:
-        return proton ? quickText("Proton Pass 로그인이 먼저 필요합니다.", "Sign in to Proton Pass first.")
-                      : quickText("Bitwarden 잠금 해제가 먼저 필요합니다.", "Unlock Bitwarden first.");
+        if (proton)
+            return quickText("Proton Pass 로그인이 먼저 필요합니다.", "Sign in to Proton Pass first.");
+        if (bitwarden)
+            return quickText("Bitwarden 잠금 해제가 먼저 필요합니다.", "Unlock Bitwarden first.");
+        return quickText("%1 인증이 먼저 필요합니다.", "Authenticate %1 first.").arg(displayName());
     }
     return {};
 }

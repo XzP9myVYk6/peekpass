@@ -735,31 +735,25 @@ QString ProtonPassClient::getTotp(const QString& itemId, QString* errorMessage) 
     }
 
     const QJsonObject codes = document.object();
-    if (codes.size() == 1) {
-        setError(errorMessage, {});
-        return valueAsText(codes.constBegin().value());
-    }
-
-    const QStringList codeNames = codes.keys();
-    const int preferred = preferredTotpCandidate(codeNames);
-    if (preferred >= 0) {
-        setError(errorMessage, {});
-        return valueAsText(codes.value(codeNames.at(preferred)));
-    }
-
-    // Consistent with cached item parsing: when no field has a preferred TOTP name,
-    // return the first non-empty code rather than failing quick copy.
+    QStringList candidateNames;
+    QStringList candidateValues;
     for (auto it = codes.constBegin(); it != codes.constEnd(); ++it) {
-        const QString code = valueAsText(it.value());
+        const QString code = valueAsText(it.value()).trimmed();
         if (!code.isEmpty()) {
-            setError(errorMessage, {});
-            return code;
+            candidateNames.push_back(it.key());
+            candidateValues.push_back(code);
         }
     }
 
-    setError(errorMessage,
-        uiText("Could not parse the Proton Pass OTP code.", "Proton Pass OTP 코드를 해석하지 못했습니다."));
-    return {};
+    if (candidateValues.isEmpty()) {
+        setError(errorMessage,
+            uiText("Could not parse the Proton Pass OTP code.", "Proton Pass OTP 코드를 해석하지 못했습니다."));
+        return {};
+    }
+
+    const int preferred = preferredTotpCandidate(candidateNames);
+    setError(errorMessage, {});
+    return candidateValues.at(preferred >= 0 ? preferred : 0);
 
 }
 

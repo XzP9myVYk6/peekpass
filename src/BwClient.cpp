@@ -190,9 +190,12 @@ QString readStoredSessionForTarget(const wchar_t* targetName)
 
     QByteArray data(reinterpret_cast<const char*>(credential->CredentialBlob),
         static_cast<int>(credential->CredentialBlobSize));
+    if (credential->CredentialBlob && credential->CredentialBlobSize > 0)
+        SecureZeroMemory(credential->CredentialBlob, credential->CredentialBlobSize);
     CredFree(credential);
     const QString session = QString::fromUtf8(data).trimmed();
-    data.fill('\0');
+    if (!data.isEmpty())
+        SecureZeroMemory(data.data(), static_cast<SIZE_T>(data.size()));
     return session;
 }
 
@@ -210,7 +213,7 @@ bool writeStoredSessionForTarget(const wchar_t* targetName, const QString& sessi
     credential.Persist = CRED_PERSIST_LOCAL_MACHINE;
     credential.UserName = const_cast<LPWSTR>(L"peekpass");
     const bool written = CredWriteW(&credential, 0);
-    data.fill('\0');
+    SecureZeroMemory(data.data(), static_cast<SIZE_T>(data.size()));
     return written;
 }
 
@@ -322,8 +325,16 @@ void BwClient::clearSession()
     deleteStoredSession();
 }
 
+BwClient::~BwClient()
+{
+    QMutexLocker<QMutex> stateLocker(&m_stateMutex);
+    m_session.fill(QChar('\0'));
+    m_session.clear();
+}
+
 void BwClient::clearStoredSession()
 {
+    QMutexLocker<QMutex> stateLocker(&m_stateMutex);
     deleteStoredSession();
 }
 
@@ -493,9 +504,9 @@ bool BwClient::loginWithCredentials(const VaultCredentials& credentials, QString
     {
         QMutexLocker<QMutex> stateLocker(&m_stateMutex);
         m_session = session;
+        if (AppSettings::credentialSessionStorageEnabled())
+            writeStoredSession(session);
     }
-    if (AppSettings::credentialSessionStorageEnabled())
-        writeStoredSession(session);
 
     setError(errorMessage, {});
     return true;
@@ -538,9 +549,9 @@ bool BwClient::unlockWithPassword(const QString& password, QString* errorMessage
     {
         QMutexLocker<QMutex> stateLocker(&m_stateMutex);
         m_session = session;
+        if (AppSettings::credentialSessionStorageEnabled())
+            writeStoredSession(session);
     }
-    if (AppSettings::credentialSessionStorageEnabled())
-        writeStoredSession(session);
 
     setError(errorMessage, {});
     return true;
@@ -557,12 +568,7 @@ bool BwClient::lock(QString* errorMessage)
 
     const QStringList arguments = {"lock"};
     const CliCommandResult result = run(arguments);
-    {
-        QMutexLocker<QMutex> stateLocker(&m_stateMutex);
-        m_session.fill(QChar('\0'));
-        m_session.clear();
-    }
-    deleteStoredSession();
+    clearSession();
 
     if (!result.ok()) {
         QString ignoredError;
@@ -585,12 +591,7 @@ bool BwClient::logout(QString* errorMessage)
 
     const QStringList arguments = {"logout", "--nointeraction"};
     const CliCommandResult result = run(arguments);
-    {
-        QMutexLocker<QMutex> stateLocker(&m_stateMutex);
-        m_session.fill(QChar('\0'));
-        m_session.clear();
-    }
-    deleteStoredSession();
+    clearSession();
 
     if (!result.ok()) {
         setError(errorMessage, result.errorMessage);
