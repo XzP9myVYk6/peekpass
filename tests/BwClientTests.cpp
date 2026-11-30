@@ -74,21 +74,27 @@ int main(int argc, char* argv[])
     const QString email = "tester@example.com";
     const QString password = "fixture-master";
     const QString id = "item-1";
+    VaultCredentials credentials;
+    credentials.serverUrl = server;
+    credentials.email = email;
+    credentials.password = password;
+    credentials.twoFactorMethod = "0";
+    credentials.twoFactorCode = "654321";
     check(client.program() == fakeProgram, "Program override was ignored");
     check(client.isAvailable(&error) && error.isEmpty(), "Fake bw version check failed", error);
-    check(client.status(&error) == BwClient::VaultStatus::Unauthenticated && error.isEmpty(),
+    check(client.status(&error) == VaultStatus::Unauthenticated && error.isEmpty(),
         "Initial status was not unauthenticated", error);
 
     qputenv("PEEKPASS_FAKE_BW_MODE", "fail-login");
-    check(!client.loginWithCredentials(server, email, password, "0", "654321", &error)
+    check(!client.loginWithCredentials(credentials, &error)
             && error == "Rejected code <redacted> for <redacted>" && !client.hasSession(),
         "Login error exposed a secret or retained ANSI controls", error);
     qunsetenv("PEEKPASS_FAKE_BW_MODE");
 
-    check(client.loginWithCredentials(server, email, password, "0", "654321", &error)
+    check(client.loginWithCredentials(credentials, &error)
             && client.hasSession() && error.isEmpty(), "Login failed", error);
     const auto status = client.statusInfo(&error);
-    check(status.status == BwClient::VaultStatus::Unlocked && status.userEmail == email
+    check(status.status == VaultStatus::Unlocked && status.userEmail == email
             && status.serverUrl == server && error.isEmpty(), "Unlocked status or account metadata was wrong", error);
 
     const auto items = client.listItems(&error);
@@ -105,14 +111,14 @@ int main(int argc, char* argv[])
     qunsetenv("PEEKPASS_FAKE_BW_MODE");
 
     check(client.lock(&error) && !client.hasSession() && error.isEmpty(), "Lock failed", error);
-    check(client.status(&error) == BwClient::VaultStatus::Locked && error.isEmpty(),
+    check(client.status(&error) == VaultStatus::Locked && error.isEmpty(),
         "Locked status used an inherited session or failed", error);
     check(client.unlockWithPassword(password, &error) && client.hasSession() && error.isEmpty(),
         "Unlock failed", error);
-    check(client.status(&error) == BwClient::VaultStatus::Unlocked && error.isEmpty(),
+    check(client.status(&error) == VaultStatus::Unlocked && error.isEmpty(),
         "Unlock did not restore session", error);
     check(client.logout(&error) && !client.hasSession() && error.isEmpty(), "Logout failed", error);
-    check(client.status(&error) == BwClient::VaultStatus::Unauthenticated && error.isEmpty(),
+    check(client.status(&error) == VaultStatus::Unauthenticated && error.isEmpty(),
         "Logout did not clear authentication", error);
     return failures != 0;
 }

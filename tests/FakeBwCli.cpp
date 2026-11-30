@@ -149,6 +149,10 @@ int main(int argc, char* argv[])
         write(stdout, Login);
         return 0;
     }
+    if (args == QStringList{"get", "password", "item-1"}) {
+        write(stdout, "fixture-password\n");
+        return 0;
+    }
     if (args == QStringList{"get", "totp", "item-1"}) {
         write(stdout, "123456\n");
         return 0;

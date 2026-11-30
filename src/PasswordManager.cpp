@@ -7,229 +7,356 @@
 
 namespace
 {
-PasswordManager::VaultStatus toVaultStatus(BwClient::VaultStatus status)
-{
-    switch (status) {
-    case BwClient::VaultStatus::Unauthenticated:
-        return PasswordManager::VaultStatus::Unauthenticated;
-    case BwClient::VaultStatus::Locked:
-        return PasswordManager::VaultStatus::Locked;
-    case BwClient::VaultStatus::Unlocked:
-        return PasswordManager::VaultStatus::Unlocked;
-    case BwClient::VaultStatus::Unknown:
-        return PasswordManager::VaultStatus::Unknown;
-    }
+const QString BitwardenId = QStringLiteral("bitwarden");
+const QString ProtonPassId = QStringLiteral("protonpass");
 
-    return PasswordManager::VaultStatus::Unknown;
+// Strings moved out of QuickWindow/SettingsDialog keep their original translation contexts
+// so the existing catalog entries still apply.
+QString quickText(const char* korean, const char* english)
+{
+    return I18n::translate("QuickWindow", english, korean);
 }
 
-PasswordManager::VaultStatus toVaultStatus(ProtonPassClient::Status status)
+QString settingsText(const char* english, const char* korean)
 {
-    switch (status) {
-    case ProtonPassClient::Status::Unauthenticated:
-        return PasswordManager::VaultStatus::Unauthenticated;
-    case ProtonPassClient::Status::Locked:
-        return PasswordManager::VaultStatus::Locked;
-    case ProtonPassClient::Status::Unlocked:
-        return PasswordManager::VaultStatus::Unlocked;
-    case ProtonPassClient::Status::Unknown:
-        return PasswordManager::VaultStatus::Unknown;
+    return I18n::translate("SettingsDialog", english, korean);
+}
+
+VaultProviderInfo bitwardenInfo()
+{
+    VaultProviderInfo info;
+    info.id = BitwardenId;
+    info.displayName = QStringLiteral("Bitwarden");
+    info.usesPeekPassSessionStorage = true;
+    info.logoutActionLabel = settingsText("Log out of Bitwarden...", "Bitwarden 로그아웃...");
+    info.logoutActionToolTip = settingsText("Run bw logout and remove the stored peekpass session.",
+        "bw logout을 실행하고 저장된 peekpass 세션을 제거합니다.");
+    info.logoutConfirmTitle = settingsText("Log out of Bitwarden", "Bitwarden 로그아웃");
+    info.logoutConfirmMessage = settingsText(
+        "This will run bw logout, clear cached vault data, and remove the stored peekpass session. Continue?",
+        "bw logout을 실행하고, 캐시된 보관함 데이터를 비우고, 저장된 peekpass 세션을 제거합니다. 계속할까요?");
+    info.logoutFailureTitle = quickText("Bitwarden 로그아웃", "Bitwarden Logout");
+    return info;
+}
+
+VaultProviderInfo protonPassInfo()
+{
+    VaultProviderInfo info;
+    info.id = ProtonPassId;
+    info.displayName = QStringLiteral("Proton Pass");
+    info.usesPeekPassSessionStorage = false;
+    info.sessionStorageNote = settingsText("Proton Pass CLI manages its own session.", "Proton Pass CLI가 자체 세션을 관리합니다.");
+    info.logoutActionLabel = settingsText("Log out of Proton Pass...", "Proton Pass 로그아웃...");
+    info.logoutActionToolTip = settingsText("Run pass-cli logout and clear cached vault data.",
+        "pass-cli logout을 실행하고 캐시된 보관함 데이터를 비웁니다.");
+    info.logoutConfirmTitle = QStringLiteral("Proton Pass");
+    info.logoutConfirmMessage = settingsText("This will run pass-cli logout and clear cached vault data. Continue?",
+        "pass-cli logout을 실행하고 캐시된 보관함 데이터를 비웁니다. 계속할까요?");
+    info.logoutFailureTitle = QStringLiteral("Proton Pass");
+    return info;
+}
+
+VaultAuthDescriptor bitwardenAuth(VaultAuthStage stage)
+{
+    VaultAuthDescriptor descriptor;
+    descriptor.passwordLabel = quickText("마스터 비밀번호", "Master password");
+    descriptor.showsPassword = true;
+    if (stage == VaultAuthStage::Unlock) {
+        descriptor.flow = VaultAuthFlow::PasswordUnlock;
+        descriptor.title = quickText("Bitwarden 잠금 해제", "Unlock Bitwarden");
+        descriptor.note = quickText("마스터 비밀번호를 입력하면 이 창에서 바로 검색을 시작할 수 있습니다.",
+            "Enter your master password to start searching in this window.");
+        descriptor.submitLabel = quickText("잠금 해제", "Unlock");
+        descriptor.showsAccount = true;
+        return descriptor;
     }
 
-    return PasswordManager::VaultStatus::Unknown;
+    descriptor.flow = VaultAuthFlow::CredentialLogin;
+    descriptor.title = quickText("Bitwarden 로그인", "Bitwarden Login");
+    descriptor.note = quickText("처음 사용하는 경우 Bitwarden CLI 계정 로그인이 먼저 필요합니다.",
+        "First use requires logging in to your Bitwarden CLI account.");
+    descriptor.submitLabel = quickText("로그인", "Log in");
+    descriptor.showsProviderSelector = true;
+    descriptor.showsServerSelector = true;
+    descriptor.showsEmail = true;
+    descriptor.showsTwoFactorMethod = true;
+    descriptor.showsTwoFactorCode = true;
+    return descriptor;
+}
+
+VaultAuthDescriptor protonPassAuth(VaultAuthStage stage)
+{
+    VaultAuthDescriptor descriptor;
+    descriptor.flow = VaultAuthFlow::ExternalLogin;
+    descriptor.passwordLabel = quickText("비밀번호", "Password");
+    descriptor.submitLabel = quickText("연결 확인", "Check connection");
+    descriptor.externalLoginLabel = quickText("브라우저 로그인", "Browser sign-in");
+    descriptor.externalLoginStartedMessage = quickText(
+        "열린 CLI 창의 링크로 브라우저 로그인을 마친 뒤 연결 확인을 누르세요.",
+        "Complete browser sign-in using the link in the CLI window, then check the connection.");
+    descriptor.showsExternalLoginButton = true;
+    if (stage == VaultAuthStage::Unlock) {
+        descriptor.title = quickText("Proton Pass 잠금 해제", "Unlock Proton Pass");
+        descriptor.note = quickText(
+            "Proton Pass CLI 세션이 잠겨 있습니다. CLI에서 잠금을 해제하거나 브라우저 로그인을 다시 수행한 뒤 연결 확인을 누르세요.",
+            "The Proton Pass CLI session is locked. Unlock it in the CLI or sign in again, then check the connection.");
+        descriptor.showsAccount = true;
+        return descriptor;
+    }
+
+    descriptor.title = quickText("Proton Pass 로그인", "Proton Pass Login");
+    descriptor.note = quickText(
+        "브라우저 로그인을 누르면 CLI 창이 열립니다. 표시된 링크로 로그인을 마친 뒤 연결 확인을 누르세요. 이미 로그인되어 있다면 연결 확인만 누르면 됩니다. 잠긴 세션은 CLI에서 잠금 해제하세요.",
+        "Browser sign-in opens a CLI window. Follow its link, finish signing in, then check the connection. Already signed in? Just check the connection. Unlock locked sessions in the CLI.");
+    descriptor.showsProviderSelector = true;
+    return descriptor;
 }
 }
 
 PasswordManager::PasswordManager()
+    : PasswordManager(configuredProviderId())
 {
-    reloadSettings();
 }
 
-PasswordManager::PasswordManager(Type type)
-    : m_type(type)
+PasswordManager::PasswordManager(const QString& providerId)
+    : PasswordManager(createProvider(providerId))
 {
-    createSelectedBackend();
+}
+
+PasswordManager::PasswordManager(std::unique_ptr<VaultProvider> provider, ProviderFactory factory)
+    : m_provider(std::move(provider))
+    , m_factory(factory ? std::move(factory) : ProviderFactory(&PasswordManager::createProvider))
+{
+    if (!m_provider)
+        m_provider = createProvider(BitwardenId);
 }
 
 PasswordManager::~PasswordManager() = default;
 
-PasswordManager::Type PasswordManager::type() const
+QVector<VaultProviderInfo> PasswordManager::providers()
 {
-    return m_type;
+    return {bitwardenInfo(), protonPassInfo()};
+}
+
+VaultProviderInfo PasswordManager::providerInfo(const QString& providerId)
+{
+    for (const VaultProviderInfo& info : providers()) {
+        if (info.id == providerId)
+            return info;
+    }
+
+    VaultProviderInfo unknown;
+    unknown.id = providerId;
+    unknown.displayName = providerId;
+    return unknown;
+}
+
+QString PasswordManager::configuredProviderId()
+{
+    return AppSettings::passwordManagerType() == ProtonPassId ? ProtonPassId : BitwardenId;
+}
+
+std::unique_ptr<VaultProvider> PasswordManager::createProvider(const QString& providerId)
+{
+    if (providerId == ProtonPassId)
+        return std::make_unique<ProtonPassClient>();
+    if (providerId == BitwardenId)
+        return std::make_unique<BwClient>();
+    return nullptr;
+}
+
+QString PasswordManager::providerId() const
+{
+    return m_provider->providerId();
 }
 
 QString PasswordManager::displayName() const
 {
-    return m_type == Type::ProtonPass ? QStringLiteral("Proton Pass") : QStringLiteral("Bitwarden");
+    return info().displayName;
 }
 
-bool PasswordManager::supportsServerSelection() const
+VaultProviderInfo PasswordManager::info() const
 {
-    return m_type == Type::Bitwarden;
+    return providerInfo(providerId());
 }
 
-bool PasswordManager::supportsTwoFactorMethodSelection() const
+bool PasswordManager::isConfiguredProvider() const
 {
-    return m_type == Type::Bitwarden;
+    return providerId() == configuredProviderId();
 }
 
-bool PasswordManager::supportsExtraPassword() const
+VaultAuthDescriptor PasswordManager::authDescriptor(VaultAuthStage stage) const
 {
-    return m_type == Type::ProtonPass;
+    const QString id = providerId();
+    if (id == ProtonPassId)
+        return protonPassAuth(stage);
+    if (id == BitwardenId)
+        return bitwardenAuth(stage);
+
+    // Unregistered providers (tests, future adapters) get the credential shape with neutral titles.
+    VaultAuthDescriptor descriptor = bitwardenAuth(stage);
+    descriptor.title = displayName();
+    descriptor.note.clear();
+    return descriptor;
 }
 
-bool PasswordManager::usesExternalSessionStorage() const
+QString PasswordManager::activityText(VaultActivity activity) const
 {
-    return m_type == Type::ProtonPass;
+    const bool proton = providerId() == ProtonPassId;
+    switch (activity) {
+    case VaultActivity::Preparing:
+        return proton ? quickText("Proton Pass 준비 중...", "Preparing Proton Pass...")
+                      : quickText("Bitwarden 준비 중...", "Preparing Bitwarden...");
+    case VaultActivity::LoadingItems:
+        return proton ? quickText("Proton Pass 항목 불러오는 중...", "Loading Proton Pass items...")
+                      : quickText("Bitwarden 항목 불러오는 중...", "Loading Bitwarden items...");
+    case VaultActivity::Syncing:
+        return proton ? quickText("Proton Pass 동기화 중...", "Syncing Proton Pass...")
+                      : quickText("Bitwarden 동기화 중...", "Syncing Bitwarden...");
+    case VaultActivity::LoggingIn:
+        return quickText("%1 로그인 중...", "Logging in to %1...").arg(displayName());
+    case VaultActivity::Unlocking:
+        return quickText("%1 잠금 해제 중...", "Unlocking %1...").arg(displayName());
+    case VaultActivity::StatusUnavailable:
+        return proton ? quickText("Proton Pass 상태를 확인하지 못했습니다.", "Could not check Proton Pass status.")
+                      : quickText("Bitwarden 상태를 확인하지 못했습니다.", "Could not check Bitwarden status.");
+    case VaultActivity::SessionRequired:
+        return proton ? quickText("Proton Pass 로그인이 먼저 필요합니다.", "Sign in to Proton Pass first.")
+                      : quickText("Bitwarden 잠금 해제가 먼저 필요합니다.", "Unlock Bitwarden first.");
+    }
+    return {};
 }
 
 bool PasswordManager::hasSession() const
 {
-    return m_type == Type::ProtonPass ? m_protonPass->hasSession() : m_bitwarden->hasSession();
+    return m_provider->hasSession();
 }
 
 QString PasswordManager::program() const
 {
-    return m_type == Type::ProtonPass ? m_protonPass->program() : m_bitwarden->program();
+    return m_provider->program();
 }
 
 void PasswordManager::reloadSettings()
 {
-    const Type selectedType = AppSettings::passwordManagerType() == QStringLiteral("protonpass")
-        ? Type::ProtonPass
-        : Type::Bitwarden;
-
-    if (selectedType != m_type || (!m_bitwarden && !m_protonPass)) {
-        m_type = selectedType;
-        createSelectedBackend();
-    }
-
-    if (m_type == Type::ProtonPass)
-        m_protonPass->reloadSettings();
-    else
-        m_bitwarden->reloadSettings();
+    m_provider->reloadSettings();
 }
 
 void PasswordManager::clearSession()
 {
-    if (m_type == Type::ProtonPass)
-        m_protonPass->clearSession();
-    else
-        m_bitwarden->clearSession();
+    m_provider->clearSession();
 }
 
 bool PasswordManager::isAvailable(QString* errorMessage) const
 {
-    return m_type == Type::ProtonPass
-        ? m_protonPass->isAvailable(errorMessage)
-        : m_bitwarden->isAvailable(errorMessage);
+    return m_provider->isAvailable(errorMessage);
 }
 
-PasswordManager::StatusInfo PasswordManager::statusInfo(QString* errorMessage) const
+VaultStatusInfo PasswordManager::statusInfo(QString* errorMessage) const
 {
-    StatusInfo result;
-    if (m_type == Type::ProtonPass) {
-        const ProtonPassClient::StatusInfo protonStatus = m_protonPass->statusInfo(errorMessage);
-        result.status = toVaultStatus(protonStatus.status);
-        result.userEmail = protonStatus.userEmail;
-        return result;
-    }
-
-    const BwClient::StatusInfo bitwardenStatus = m_bitwarden->statusInfo(errorMessage);
-    result.status = toVaultStatus(bitwardenStatus.status);
-    result.userEmail = bitwardenStatus.userEmail;
-    result.serverUrl = bitwardenStatus.serverUrl;
-    return result;
-}
-
-bool PasswordManager::loginWithCredentials(const AuthRequest& request, QString* errorMessage)
-{
-    if (m_type == Type::ProtonPass) {
-        const auto status = m_protonPass->statusInfo(errorMessage);
-        return status.status == ProtonPassClient::Status::Unlocked;
-    }
-
-    return m_bitwarden->loginWithCredentials(request.serverUrl,
-        request.email,
-        request.password,
-        request.twoFactorMethod,
-        request.twoFactorCode,
-        errorMessage);
+    return m_provider->statusInfo(errorMessage);
 }
 
 bool PasswordManager::startExternalLogin(QString* errorMessage) const
 {
-    return m_type == Type::ProtonPass && m_protonPass->startLogin(errorMessage);
+    return m_provider->startExternalLogin(errorMessage);
+}
+
+bool PasswordManager::loginWithCredentials(const VaultCredentials& credentials, QString* errorMessage)
+{
+    return m_provider->loginWithCredentials(credentials, errorMessage);
 }
 
 bool PasswordManager::unlockWithPassword(const QString& password, QString* errorMessage)
 {
-    if (m_type == Type::ProtonPass) {
-        if (errorMessage) {
-            *errorMessage = I18n::translate(
-                "PasswordManager",
-                "Proton Pass session unlocking is not available in peekpass yet. Log in again instead.",
-                "Proton Pass 세션 잠금 해제는 아직 peekpass에서 지원하지 않습니다. 다시 로그인하세요.");
-        }
-        return false;
-    }
-
-    return m_bitwarden->unlockWithPassword(password, errorMessage);
+    return m_provider->unlockWithPassword(password, errorMessage);
 }
 
 bool PasswordManager::lock(QString* errorMessage)
 {
-    return m_type == Type::ProtonPass ? m_protonPass->lock(errorMessage) : m_bitwarden->lock(errorMessage);
+    return m_provider->lock(errorMessage);
 }
 
 bool PasswordManager::logout(QString* errorMessage)
 {
-    return m_type == Type::ProtonPass ? m_protonPass->logout(errorMessage) : m_bitwarden->logout(errorMessage);
+    return m_provider->logout(errorMessage);
 }
 
 bool PasswordManager::sync(QString* errorMessage) const
 {
-    return m_type == Type::ProtonPass ? m_protonPass->sync(errorMessage) : m_bitwarden->sync(errorMessage);
+    return m_provider->sync(errorMessage);
 }
 
 QVector<VaultItem> PasswordManager::listItems(QString* errorMessage) const
 {
-    return m_type == Type::ProtonPass ? m_protonPass->listItems(errorMessage) : m_bitwarden->listItems(errorMessage);
+    return m_provider->listItems(errorMessage);
 }
 
 QString PasswordManager::getPassword(const QString& itemId, QString* errorMessage) const
 {
-    return m_type == Type::ProtonPass
-        ? m_protonPass->getPassword(itemId, errorMessage)
-        : m_bitwarden->getPassword(itemId, errorMessage);
+    return m_provider->getPassword(itemId, errorMessage);
 }
 
 QString PasswordManager::getUsername(const QString& itemId, QString* errorMessage) const
 {
-    return m_type == Type::ProtonPass
-        ? m_protonPass->getUsername(itemId, errorMessage)
-        : m_bitwarden->getUsername(itemId, errorMessage);
+    return m_provider->getUsername(itemId, errorMessage);
 }
 
 QString PasswordManager::getTotp(const QString& itemId, QString* errorMessage) const
 {
-    return m_type == Type::ProtonPass ? m_protonPass->getTotp(itemId, errorMessage) : m_bitwarden->getTotp(itemId, errorMessage);
+    return m_provider->getTotp(itemId, errorMessage);
 }
 
 VaultItem PasswordManager::getItem(const QString& itemId, QString* errorMessage) const
 {
-    return m_type == Type::ProtonPass
-        ? m_protonPass->getItem(itemId, errorMessage)
-        : m_bitwarden->getItem(itemId, errorMessage);
+    return m_provider->getItem(itemId, errorMessage);
 }
 
-void PasswordManager::createSelectedBackend()
+bool PasswordManager::logoutProvider(const QString& providerId, QString* errorMessage)
 {
-    m_bitwarden.reset();
-    m_protonPass.reset();
+    if (providerId == this->providerId())
+        return m_provider->logout(errorMessage);
 
-    if (m_type == Type::ProtonPass)
-        m_protonPass = std::make_unique<ProtonPassClient>();
-    else
-        m_bitwarden = std::make_unique<BwClient>();
+    const std::unique_ptr<VaultProvider> other = createOther(providerId);
+    if (!other) {
+        if (errorMessage)
+            errorMessage->clear();
+        return false;
+    }
+    return other->logout(errorMessage);
+}
+
+void PasswordManager::resetAllProviders()
+{
+    QString ignoredError;
+    m_provider->logout(&ignoredError);
+    m_provider->clearStoredSession();
+
+    for (const VaultProviderInfo& info : providers()) {
+        if (info.id == providerId())
+            continue;
+        if (const std::unique_ptr<VaultProvider> other = createOther(info.id)) {
+            other->logout(&ignoredError);
+            other->clearStoredSession();
+        }
+    }
+}
+
+void PasswordManager::applySessionStoragePreference()
+{
+    if (AppSettings::credentialSessionStorageEnabled())
+        return;
+
+    m_provider->clearStoredSession();
+    for (const VaultProviderInfo& info : providers()) {
+        if (info.id == providerId() || !info.usesPeekPassSessionStorage)
+            continue;
+        if (const std::unique_ptr<VaultProvider> other = createOther(info.id))
+            other->clearStoredSession();
+    }
+}
+
+std::unique_ptr<VaultProvider> PasswordManager::createOther(const QString& providerId) const
+{
+    return m_factory ? m_factory(providerId) : nullptr;
 }

@@ -278,6 +278,11 @@ BwClient::BwClient()
         m_session = readStoredSession();
 }
 
+QString BwClient::providerId() const
+{
+    return QStringLiteral("bitwarden");
+}
+
 bool BwClient::hasSession() const
 {
     QMutexLocker<QMutex> stateLocker(&m_stateMutex);
@@ -313,7 +318,7 @@ void BwClient::clearSession()
     deleteStoredSession();
 }
 
-void BwClient::clearStoredSessionData()
+void BwClient::clearStoredSession()
 {
     deleteStoredSession();
 }
@@ -336,10 +341,10 @@ bool BwClient::isAvailable(QString* errorMessage) const
     return false;
 }
 
-BwClient::StatusInfo BwClient::statusInfo(QString* errorMessage)
+VaultStatusInfo BwClient::statusInfo(QString* errorMessage)
 {
     const auto commandLocker = m_runner.lock();
-    StatusInfo info;
+    VaultStatusInfo info;
     const QStringList arguments = {"status"};
     const CliCommandResult result = run(arguments, 5000);
 
@@ -381,7 +386,7 @@ BwClient::StatusInfo BwClient::statusInfo(QString* errorMessage)
     return info;
 }
 
-BwClient::VaultStatus BwClient::status(QString* errorMessage)
+VaultStatus BwClient::status(QString* errorMessage)
 {
     return statusInfo(errorMessage).status;
 }
@@ -407,14 +412,22 @@ bool BwClient::configureServer(const QString& serverUrl, QString* errorMessage)
     return true;
 }
 
-bool BwClient::loginWithCredentials(const QString& serverUrl,
-    const QString& email,
-    const QString& password,
-    const QString& method,
-    const QString& code,
-    QString* errorMessage)
+bool BwClient::startExternalLogin(QString* errorMessage) const
+{
+    setError(errorMessage, uiText("Bitwarden은 브라우저 로그인을 지원하지 않습니다. 이메일과 마스터 비밀번호로 로그인하세요.",
+                                  "Bitwarden does not support browser sign-in. Log in with your email and master password."));
+    return false;
+}
+
+bool BwClient::loginWithCredentials(const VaultCredentials& credentials, QString* errorMessage)
 {
     const auto commandLocker = m_runner.lock();
+
+    const QString& serverUrl = credentials.serverUrl;
+    const QString& email = credentials.email;
+    const QString& password = credentials.password;
+    const QString& method = credentials.twoFactorMethod;
+    const QString& code = credentials.twoFactorCode;
 
     const QString trimmedEmail = email.trimmed();
     QString passwordCopy = password;

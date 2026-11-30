@@ -68,7 +68,7 @@ public:
     {
         qunsetenv("PEEKPASS_FAKE_PASS_MODE");
         QString error;
-        check(window.m_passwordManager->statusInfo(&error).status == PasswordManager::VaultStatus::Unlocked,
+        check(window.m_passwordManager->statusInfo(&error).status == VaultStatus::Unlocked,
             "Could not verify fake session.");
         window.m_cachedItems = window.m_passwordManager->listItems(&error);
         check(error.isEmpty() && !window.m_cachedItems.isEmpty(), "Could not load fixture items.");
@@ -241,11 +241,11 @@ public:
         }
         {
             AppSettings::setPasswordManagerType(QStringLiteral("bitwarden"));
-            window.m_passwordManager = std::make_shared<PasswordManager>(PasswordManager::Type::Bitwarden);
+            window.m_passwordManager = std::make_shared<PasswordManager>(QStringLiteral("bitwarden"));
             window.showAuthPanel(QuickWindow::AuthMode::Login);
             snapshot(window, QStringLiteral("bitwarden-login-dark"));
             AppSettings::setPasswordManagerType(QStringLiteral("protonpass"));
-            window.m_passwordManager = std::make_shared<PasswordManager>(PasswordManager::Type::ProtonPass);
+            window.m_passwordManager = std::make_shared<PasswordManager>(QStringLiteral("protonpass"));
         }
 
         AppSettings::setTheme(QStringLiteral("light"));
@@ -274,7 +274,7 @@ public:
 
         // Explicit construction skips settings reload and keeps real credentials untouched.
         AppSettings::setPasswordManagerType(QStringLiteral("bitwarden"));
-        window.m_passwordManager = std::make_shared<PasswordManager>(PasswordManager::Type::Bitwarden);
+        window.m_passwordManager = std::make_shared<PasswordManager>(QStringLiteral("bitwarden"));
         window.showAuthPanel(QuickWindow::AuthMode::Login);
         snapshot(window, QStringLiteral("bitwarden-login-light-ko"));
         check(window.m_authPassword->isVisible(), "Bitwarden master-password field was missing.");
@@ -391,7 +391,7 @@ public:
 
         // Regression: restorePreservedSearch consumes preserved state once restored
         AppSettings::setPasswordManagerType(QStringLiteral("protonpass"));
-        window.m_passwordManager = std::make_shared<PasswordManager>(PasswordManager::Type::ProtonPass);
+        window.m_passwordManager = std::make_shared<PasswordManager>(QStringLiteral("protonpass"));
         seed(window);
         window.m_search->setText(QStringLiteral("Example"));
         window.preserveSearchState();

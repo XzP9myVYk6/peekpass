@@ -1,66 +1,120 @@
 #pragma once
 
-#include "VaultTypes.h"
+#include "VaultProvider.h"
 
+#include <functional>
 #include <memory>
 
-class BwClient;
-class ProtonPassClient;
+// Registry metadata for one Vault Provider, localized at call time.
+struct VaultProviderInfo
+{
+    QString id;
+    QString displayName;
+    // Whether peekpass's "store session in Windows Credential Manager" preference applies.
+    bool usesPeekPassSessionStorage = true;
+    // Tooltip explaining why session storage does not apply (empty when it does).
+    QString sessionStorageNote;
+    QString logoutActionLabel;
+    QString logoutActionToolTip;
+    QString logoutConfirmTitle;
+    QString logoutConfirmMessage;
+    QString logoutFailureTitle;
+};
 
+// The user-facing authentication shape required by a Vault Provider.
+enum class VaultAuthFlow
+{
+    CredentialLogin,
+    ExternalLogin,
+    PasswordUnlock
+};
+
+// What the current VaultStatus asks the user to do.
+enum class VaultAuthStage
+{
+    Login,
+    Unlock
+};
+
+// Data describing how the auth panel must render for one provider and stage.
+struct VaultAuthDescriptor
+{
+    VaultAuthFlow flow = VaultAuthFlow::CredentialLogin;
+    QString title;
+    QString note;
+    QString submitLabel;
+    QString passwordLabel;
+    QString externalLoginLabel;
+    QString externalLoginStartedMessage;
+    bool showsProviderSelector = false;
+    bool showsAccount = false;
+    bool showsServerSelector = false;
+    bool showsEmail = false;
+    bool showsPassword = false;
+    bool showsTwoFactorMethod = false;
+    bool showsTwoFactorCode = false;
+    bool showsExternalLoginButton = false;
+
+    // Submitting only re-checks the provider status (no credentials are sent).
+    bool submitVerifiesOnly() const { return flow == VaultAuthFlow::ExternalLogin; }
+};
+
+// Busy/status descriptions the UI shows while driving the active provider.
+enum class VaultActivity
+{
+    Preparing,
+    LoadingItems,
+    Syncing,
+    LoggingIn,
+    Unlocking,
+    StatusUnavailable,
+    SessionRequired
+};
+
+// Owns the active Vault Provider plus the provider registry, identity metadata,
+// Auth Flow descriptors, and cross-provider lifecycle (logout/reset/session storage).
+// The active provider is fixed for the lifetime of a PasswordManager; switching
+// providers means constructing a new one (in-flight workers keep the old one alive).
 class PasswordManager
 {
 public:
-    enum class Type
-    {
-        Bitwarden,
-        ProtonPass
-    };
+    using ProviderFactory = std::function<std::unique_ptr<VaultProvider>(const QString& providerId)>;
 
-    enum class VaultStatus
-    {
-        Unknown,
-        Unauthenticated,
-        Locked,
-        Unlocked
-    };
-
-    struct StatusInfo
-    {
-        VaultStatus status = VaultStatus::Unknown;
-        QString userEmail;
-        QString serverUrl;
-    };
-
-    struct AuthRequest
-    {
-        QString serverUrl;
-        QString email;
-        QString password;
-        QString twoFactorMethod;
-        QString twoFactorCode;
-        QString extraPassword;
-    };
-
+    // Active provider chosen from AppSettings.
     PasswordManager();
-    explicit PasswordManager(Type type);
+    explicit PasswordManager(const QString& providerId);
+    // Dependency injection: `factory` creates the other registered providers for lifecycle
+    // operations (defaults to the real adapters).
+    explicit PasswordManager(std::unique_ptr<VaultProvider> provider, ProviderFactory factory = {});
     ~PasswordManager();
 
-    Type type() const;
-    QString displayName() const;
-    bool supportsServerSelection() const;
-    bool supportsTwoFactorMethodSelection() const;
-    bool supportsExtraPassword() const;
-    bool usesExternalSessionStorage() const;
+    PasswordManager(const PasswordManager&) = delete;
+    PasswordManager& operator=(const PasswordManager&) = delete;
 
+    // Registry.
+    static QVector<VaultProviderInfo> providers();
+    static VaultProviderInfo providerInfo(const QString& providerId);
+    static QString configuredProviderId();
+    static std::unique_ptr<VaultProvider> createProvider(const QString& providerId);
+
+    // Identity & presentation of the active provider.
+    QString providerId() const;
+    QString displayName() const;
+    VaultProviderInfo info() const;
+    bool isConfiguredProvider() const;
+    VaultAuthDescriptor authDescriptor(VaultAuthStage stage) const;
+    QString activityText(VaultActivity activity) const;
+
+    // Active provider operations.
     bool hasSession() const;
     QString program() const;
     void reloadSettings();
     void clearSession();
 
     bool isAvailable(QString* errorMessage = nullptr) const;
-    StatusInfo statusInfo(QString* errorMessage = nullptr) const;
+    VaultStatusInfo statusInfo(QString* errorMessage = nullptr) const;
     bool startExternalLogin(QString* errorMessage = nullptr) const;
-    bool loginWithCredentials(const AuthRequest& request, QString* errorMessage = nullptr);
+    bool loginWithCredentials(const VaultCredentials& credentials, QString* errorMessage = nullptr);
     bool unlockWithPassword(const QString& password, QString* errorMessage = nullptr);
     bool lock(QString* errorMessage = nullptr);
     bool logout(QString* errorMessage = nullptr);
@@ -72,10 +126,17 @@ public:
     QString getTotp(const QString& itemId, QString* errorMessage = nullptr) const;
     VaultItem getItem(const QString& itemId, QString* errorMessage = nullptr) const;
 
-private:
-    void createSelectedBackend();
+    // Cross-provider lifecycle.
+    // Logs out `providerId`: the active provider directly, any other registered one via the factory.
+    bool logoutProvider(const QString& providerId, QString* errorMessage = nullptr);
+    // Logs out every registered provider and wipes every stored session. Blocking.
+    void resetAllProviders();
+    // Wipes stored sessions of every registered provider when session storage is disabled.
+    void applySessionStoragePreference();
 
-    Type m_type = Type::Bitwarden;
-    std::unique_ptr<BwClient> m_bitwarden;
-    std::unique_ptr<ProtonPassClient> m_protonPass;
+private:
+    std::unique_ptr<VaultProvider> createOther(const QString& providerId) const;
+
+    std::unique_ptr<VaultProvider> m_provider;
+    ProviderFactory m_factory;
 };

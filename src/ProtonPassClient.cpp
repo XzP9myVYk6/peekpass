@@ -470,6 +470,11 @@ ProtonPassClient::ProtonPassClient()
     reloadSettings();
 }
 
+QString ProtonPassClient::providerId() const
+{
+    return QStringLiteral("protonpass");
+}
+
 bool ProtonPassClient::hasSession() const
 {
     QMutexLocker<QMutex> locker(&m_stateMutex);
@@ -495,6 +500,10 @@ void ProtonPassClient::clearSession()
     m_sessionLocked = false;
 }
 
+void ProtonPassClient::clearStoredSession()
+{
+}
+
 bool ProtonPassClient::isAvailable(QString* errorMessage) const
 {
     const CliCommandResult result = run({QStringLiteral("--version")}, 5000);
@@ -509,10 +518,10 @@ bool ProtonPassClient::isAvailable(QString* errorMessage) const
     return false;
 }
 
-ProtonPassClient::StatusInfo ProtonPassClient::statusInfo(QString* errorMessage)
+VaultStatusInfo ProtonPassClient::statusInfo(QString* errorMessage)
 {
     const auto commandLocker = m_runner.lock();
-    StatusInfo info;
+    VaultStatusInfo info;
     const CliCommandResult result = run({QStringLiteral("info"), QStringLiteral("--output"), QStringLiteral("json")}, 15000);
     if (!result.ok()) {
         const QString diagnostic = (trimmedUtf8(result.stdOut) + QLatin1Char('\n')
@@ -522,7 +531,7 @@ ProtonPassClient::StatusInfo ProtonPassClient::statusInfo(QString* errorMessage)
             || diagnostic.contains(QStringLiteral("session locked"))
             || diagnostic.contains(QStringLiteral("session needs to be unlocked"))) {
             clearSession();
-            info.status = Status::Locked;
+            info.status = VaultStatus::Locked;
             setError(errorMessage, {});
             return info;
         }
@@ -533,7 +542,7 @@ ProtonPassClient::StatusInfo ProtonPassClient::statusInfo(QString* errorMessage)
             || diagnostic.contains(QStringLiteral("requires an authenticated client"))
             || diagnostic.contains(QStringLiteral("session expired"))
             || diagnostic.contains(QStringLiteral("session invalidated"))) {
-            info.status = Status::Unauthenticated;
+            info.status = VaultStatus::Unauthenticated;
             clearSession();
             setError(errorMessage, {});
             return info;
@@ -553,7 +562,7 @@ ProtonPassClient::StatusInfo ProtonPassClient::statusInfo(QString* errorMessage)
         return info;
     }
 
-    info.status = Status::Unlocked;
+    info.status = VaultStatus::Unlocked;
     info.userEmail = objectField(document.object(), QStringLiteral("email"));
     {
         QMutexLocker<QMutex> locker(&m_stateMutex);
@@ -564,7 +573,7 @@ ProtonPassClient::StatusInfo ProtonPassClient::statusInfo(QString* errorMessage)
     return info;
 }
 
-bool ProtonPassClient::startLogin(QString* errorMessage) const
+bool ProtonPassClient::startExternalLogin(QString* errorMessage) const
 {
     const QString executable = QStandardPaths::findExecutable(program());
     if (executable.isEmpty()) {
@@ -584,6 +593,20 @@ bool ProtonPassClient::startLogin(QString* errorMessage) const
         "터미널에서 pass-cli login을 실행한 뒤 여기서 연결 확인을 누르세요."));
     return false;
 #endif
+}
+
+bool ProtonPassClient::loginWithCredentials(const VaultCredentials&, QString* errorMessage)
+{
+    return statusInfo(errorMessage).status == VaultStatus::Unlocked;
+}
+
+bool ProtonPassClient::unlockWithPassword(const QString&, QString* errorMessage)
+{
+    setError(errorMessage,
+        I18n::translate("PasswordManager",
+            "Proton Pass session unlocking is not available in peekpass yet. Log in again instead.",
+            "Proton Pass 세션 잠금 해제는 아직 peekpass에서 지원하지 않습니다. 다시 로그인하세요."));
+    return false;
 }
 
 bool ProtonPassClient::lock(QString* errorMessage)

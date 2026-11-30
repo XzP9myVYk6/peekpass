@@ -63,7 +63,7 @@ private:
     {
         quint64 generation = 0;
         bool available = false;
-        PasswordManager::StatusInfo statusInfo;
+        VaultStatusInfo statusInfo;
         QString errorMessage;
     };
 
@@ -94,7 +94,7 @@ protected:
 private:
     void openSettings();
     void resetApplicationData();
-    bool logoutPasswordManager(const QString& managerType, QString* errorMessage = nullptr);
+    bool logoutPasswordManager(const QString& providerId, QString* errorMessage = nullptr);
     void applyStyle();
     void updateWindowMask();
     void updateFooter();
@@ -120,6 +120,7 @@ private:
     void showStartupAuthPanel(AuthMode mode);
     void showAuthPanel(AuthMode mode);
     void focusAuthPrimaryInput();
+    VaultAuthDescriptor currentAuthDescriptor() const;
     void hideAuthPanel();
     void submitAuth();
     void handleAuthFinished();
@@ -168,7 +169,6 @@ private:
     QLabel* m_authPasswordLabel = nullptr;
     QLabel* m_authMethodLabel = nullptr;
     QLabel* m_authCodeLabel = nullptr;
-    QLabel* m_authExtraPasswordLabel = nullptr;
     QLabel* m_authAccount = nullptr;
     QComboBox* m_authPasswordManager = nullptr;
     QComboBox* m_authServer = nullptr;
@@ -177,7 +177,6 @@ private:
     QLineEdit* m_authPassword = nullptr;
     QComboBox* m_authMethod = nullptr;
     QLineEdit* m_authCode = nullptr;
-    QLineEdit* m_authExtraPassword = nullptr;
     QLabel* m_authBusyLabel = nullptr;
     QPushButton* m_authSubmit = nullptr;
     QPushButton* m_authCancel = nullptr;

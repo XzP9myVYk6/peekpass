@@ -1,7 +1,7 @@
 #pragma once
 
 #include "CliRunner.h"
-#include "VaultTypes.h"
+#include "VaultProvider.h"
 
 #include <QByteArray>
 #include <QJsonObject>
@@ -11,42 +11,34 @@
 #include <QStringList>
 #include <QVector>
 
-class ProtonPassClient
+class ProtonPassClient final : public VaultProvider
 {
 public:
-    enum class Status
-    {
-        Unknown,
-        Unauthenticated,
-        Locked,
-        Unlocked
-    };
-
-    struct StatusInfo
-    {
-        Status status = Status::Unknown;
-        QString userEmail;
-    };
-
     ProtonPassClient();
 
-    bool hasSession() const;
-    QString program() const;
-    void reloadSettings();
-    void clearSession();
+    QString providerId() const override;
+    bool hasSession() const override;
+    QString program() const override;
+    void reloadSettings() override;
+    void clearSession() override;
+    // pass-cli owns its session storage; peekpass persists nothing for Proton Pass.
+    void clearStoredSession() override;
 
-    bool isAvailable(QString* errorMessage = nullptr) const;
-    StatusInfo statusInfo(QString* errorMessage = nullptr);
-    bool startLogin(QString* errorMessage = nullptr) const;
-    bool lock(QString* errorMessage = nullptr);
-    bool logout(QString* errorMessage = nullptr);
-    bool sync(QString* errorMessage = nullptr) const;
+    bool isAvailable(QString* errorMessage = nullptr) const override;
+    VaultStatusInfo statusInfo(QString* errorMessage = nullptr) override;
+    bool startExternalLogin(QString* errorMessage = nullptr) const override;
+    // Proton Pass signs in through the browser; this only verifies the resulting CLI session.
+    bool loginWithCredentials(const VaultCredentials& credentials, QString* errorMessage = nullptr) override;
+    bool unlockWithPassword(const QString& password, QString* errorMessage = nullptr) override;
+    bool lock(QString* errorMessage = nullptr) override;
+    bool logout(QString* errorMessage = nullptr) override;
+    bool sync(QString* errorMessage = nullptr) const override;
 
-    QVector<VaultItem> listItems(QString* errorMessage = nullptr) const;
-    QString getPassword(const QString& itemId, QString* errorMessage = nullptr) const;
-    QString getUsername(const QString& itemId, QString* errorMessage = nullptr) const;
-    QString getTotp(const QString& itemId, QString* errorMessage = nullptr) const;
-    VaultItem getItem(const QString& itemId, QString* errorMessage = nullptr) const;
+    QVector<VaultItem> listItems(QString* errorMessage = nullptr) const override;
+    QString getPassword(const QString& itemId, QString* errorMessage = nullptr) const override;
+    QString getUsername(const QString& itemId, QString* errorMessage = nullptr) const override;
+    QString getTotp(const QString& itemId, QString* errorMessage = nullptr) const override;
+    VaultItem getItem(const QString& itemId, QString* errorMessage = nullptr) const override;
 
     static QString makeItemKey(const QString& shareId, const QString& itemId);
     static bool splitItemKey(const QString& key, QString* shareId, QString* itemId);

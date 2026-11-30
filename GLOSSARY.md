@@ -22,6 +22,14 @@ _Avoid_: typeCode, item type int
 The user-facing authentication shape required by a **Vault Provider** (credential login, browser/external login, or master-password unlock).
 _Avoid_: Login mode, provider type branch
 
+**Vault Status**:
+The canonical authentication state reported by any **Vault Provider** (Unknown, Unauthenticated, Locked, Unlocked), with the signed-in account and server.
+_Avoid_: BwClient::VaultStatus, ProtonPassClient::Status, provider status enum
+
+**Vault Auth Descriptor**:
+Data describing how to render one **Auth Flow** for the active **Vault Provider** and stage (login or unlock): which fields appear, labels, and whether submit only re-checks the connection.
+_Avoid_: Provider type checks in UI, capability flags
+
 **Vault Session**:
 The live authentication state, cached **Vault Item** snapshot, cache retention window, and background sync/recovery lifecycle for the active **Vault Provider**.
 _Avoid_: Watcher state, window cache, preload flags

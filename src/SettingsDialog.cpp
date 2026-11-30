@@ -2,6 +2,7 @@
 
 #include "AppSettings.h"
 #include "I18n.h"
+#include "PasswordManager.h"
 #include "UpdateChecker.h"
 #include "WinHotkey.h"
 
@@ -91,9 +92,9 @@ SettingsDialog::SettingsDialog(QWidget* parent)
     m_themeCombo->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
 
     m_passwordManagerCombo = new QComboBox(this);
-    m_passwordManagerCombo->addItem(QStringLiteral("Bitwarden"), QStringLiteral("bitwarden"));
-    m_passwordManagerCombo->addItem(QStringLiteral("Proton Pass"), QStringLiteral("protonpass"));
-    const int passwordManagerIndex = m_passwordManagerCombo->findData(AppSettings::passwordManagerType());
+    for (const VaultProviderInfo& provider : PasswordManager::providers())
+        m_passwordManagerCombo->addItem(provider.displayName, provider.id);
+    const int passwordManagerIndex = m_passwordManagerCombo->findData(PasswordManager::configuredProviderId());
     m_passwordManagerCombo->setCurrentIndex(passwordManagerIndex >= 0 ? passwordManagerIndex : 0);
     m_passwordManagerCombo->setMinimumWidth(240);
     m_passwordManagerCombo->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
@@ -679,28 +680,12 @@ void SettingsDialog::chooseProtonPassProgram()
 
 void SettingsDialog::requestLogout()
 {
-    const QString managerType = m_passwordManagerCombo->currentData().toString();
-    if (managerType == QStringLiteral("protonpass")) {
-        const QMessageBox::StandardButton answer = QMessageBox::question(
-            this,
-            QStringLiteral("Proton Pass"),
-            uiText("This will run pass-cli logout and clear cached vault data. Continue?",
-                   "pass-cli logout을 실행하고 캐시된 보관함 데이터를 비웁니다. 계속할까요?"),
-            QMessageBox::Yes | QMessageBox::Cancel,
-            QMessageBox::Cancel);
-        if (answer == QMessageBox::Yes) {
-            m_logoutRequested = true;
-            m_logoutPasswordManagerType = managerType;
-            accept();
-        }
-        return;
-    }
-
+    const QString providerId = m_passwordManagerCombo->currentData().toString();
+    const VaultProviderInfo provider = PasswordManager::providerInfo(providerId);
     const QMessageBox::StandardButton answer = QMessageBox::question(
         this,
-        uiText("Log out of Bitwarden", "Bitwarden 로그아웃"),
-        uiText("This will run bw logout, clear cached vault data, and remove the stored peekpass session. Continue?",
-               "bw logout을 실행하고, 캐시된 보관함 데이터를 비우고, 저장된 peekpass 세션을 제거합니다. 계속할까요?"),
+        provider.logoutConfirmTitle,
+        provider.logoutConfirmMessage,
         QMessageBox::Yes | QMessageBox::Cancel,
         QMessageBox::Cancel);
 
@@ -708,7 +693,7 @@ void SettingsDialog::requestLogout()
         return;
 
     m_logoutRequested = true;
-    m_logoutPasswordManagerType = managerType;
+    m_logoutPasswordManagerType = providerId;
     accept();
 }
 
@@ -799,23 +784,18 @@ void SettingsDialog::saveAndAccept()
 
 void SettingsDialog::updatePasswordManagerControls()
 {
-    const bool protonPass = m_passwordManagerCombo
-        && m_passwordManagerCombo->currentData().toString() == QStringLiteral("protonpass");
+    const VaultProviderInfo provider = PasswordManager::providerInfo(m_passwordManagerCombo
+            ? m_passwordManagerCombo->currentData().toString()
+            : PasswordManager::configuredProviderId());
 
     if (m_credentialSessionStorageCheck) {
-        m_credentialSessionStorageCheck->setEnabled(!protonPass);
-        m_credentialSessionStorageCheck->setToolTip(protonPass
-                ? uiText("Proton Pass CLI manages its own session.", "Proton Pass CLI가 자체 세션을 관리합니다.")
-                : QString());
+        m_credentialSessionStorageCheck->setEnabled(provider.usesPeekPassSessionStorage);
+        m_credentialSessionStorageCheck->setToolTip(provider.sessionStorageNote);
     }
 
     if (m_logoutButton) {
-        m_logoutButton->setText(protonPass
-                ? uiText("Log out of Proton Pass...", "Proton Pass 로그아웃...")
-                : uiText("Log out of Bitwarden...", "Bitwarden 로그아웃..."));
-        m_logoutButton->setToolTip(protonPass
-                ? uiText("Run pass-cli logout and clear cached vault data.", "pass-cli logout을 실행하고 캐시된 보관함 데이터를 비웁니다.")
-                : uiText("Run bw logout and remove the stored peekpass session.", "bw logout을 실행하고 저장된 peekpass 세션을 제거합니다."));
+        m_logoutButton->setText(provider.logoutActionLabel);
+        m_logoutButton->setToolTip(provider.logoutActionToolTip);
     }
 }
 

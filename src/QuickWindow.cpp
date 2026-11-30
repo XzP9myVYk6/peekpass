@@ -1,7 +1,6 @@
 #include "QuickWindow.h"
 
 #include "AppSettings.h"
-#include "BwClient.h"
 #include "I18n.h"
 #include "ItemDetailDialog.h"
 #include "SettingsDialog.h"
@@ -726,8 +725,6 @@ QuickWindow::QuickWindow(QWidget* parent)
     m_authMethodLabel->setObjectName("authFieldLabel");
     m_authCodeLabel = new QLabel(m_authPanel);
     m_authCodeLabel->setObjectName("authFieldLabel");
-    m_authExtraPasswordLabel = new QLabel(m_authPanel);
-    m_authExtraPasswordLabel->setObjectName("authFieldLabel");
 
     m_authAccount = new QLabel(m_authPanel);
     m_authAccount->setObjectName("authAccountText");
@@ -758,10 +755,6 @@ QuickWindow::QuickWindow(QWidget* parent)
     m_authCode->setObjectName("authCodeEdit");
     m_authCode->setClearButtonEnabled(true);
 
-    m_authExtraPassword = new QLineEdit(m_authPanel);
-    m_authExtraPassword->setObjectName("authPasswordEdit");
-    m_authExtraPassword->setEchoMode(QLineEdit::Password);
-
     m_authPanel->installEventFilter(this);
     m_authTitle->installEventFilter(this);
     m_authNote->installEventFilter(this);
@@ -772,7 +765,6 @@ QuickWindow::QuickWindow(QWidget* parent)
     m_authPasswordLabel->installEventFilter(this);
     m_authMethodLabel->installEventFilter(this);
     m_authCodeLabel->installEventFilter(this);
-    m_authExtraPasswordLabel->installEventFilter(this);
 
     m_authSubmit = new QPushButton(m_authPanel);
     m_authSubmit->setObjectName("authSubmitButton");
@@ -786,8 +778,7 @@ QuickWindow::QuickWindow(QWidget* parent)
             setStatus(error);
             return;
         }
-        setStatus(uiText("열린 CLI 창의 링크로 브라우저 로그인을 마친 뒤 연결 확인을 누르세요.",
-            "Complete browser sign-in using the link in the CLI window, then check the connection."));
+        setStatus(currentAuthDescriptor().externalLoginStartedMessage);
     });
 
     auto* authForm = new QGridLayout;
@@ -809,8 +800,6 @@ QuickWindow::QuickWindow(QWidget* parent)
     authForm->addWidget(m_authMethod, 6, 1);
     authForm->addWidget(m_authCodeLabel, 7, 0);
     authForm->addWidget(m_authCode, 7, 1);
-    authForm->addWidget(m_authExtraPasswordLabel, 8, 0);
-    authForm->addWidget(m_authExtraPassword, 8, 1);
     authForm->setColumnStretch(1, 1);
 
     m_authBusyLabel = new QLabel(m_authPanel);
@@ -972,7 +961,6 @@ QuickWindow::QuickWindow(QWidget* parent)
                 return;
             m_authPassword->clear();
             m_authCode->clear();
-            m_authExtraPassword->clear();
         }
         hide();
     });
@@ -1045,14 +1033,13 @@ QuickWindow::QuickWindow(QWidget* parent)
             return;
         m_authPassword->clear();
         m_authCode->clear();
-        m_authExtraPassword->clear();
         hide();
     });
 
     connect(m_authServer, &QComboBox::currentIndexChanged, this, [this] {
         const bool custom = m_authServer->currentData().toString() == "custom";
         m_authCustomServer->setVisible(custom && m_authMode == AuthMode::Login
-            && m_passwordManager->supportsServerSelection());
+            && currentAuthDescriptor().showsServerSelector);
         updateWindowSize();
     });
 
@@ -1083,10 +1070,6 @@ QuickWindow::QuickWindow(QWidget* parent)
     });
 
     connect(m_authCode, &QLineEdit::returnPressed, this, [this] {
-        submitAuth();
-    });
-
-    connect(m_authExtraPassword, &QLineEdit::returnPressed, this, [this] {
         submitAuth();
     });
 
@@ -1222,14 +1205,9 @@ void QuickWindow::applySettings()
 
 void QuickWindow::reloadPasswordManager()
 {
-    if (!AppSettings::credentialSessionStorageEnabled())
-        BwClient::clearStoredSessionData();
+    m_passwordManager->applySessionStoragePreference();
 
-    const PasswordManager::Type configuredType = AppSettings::passwordManagerType() == QStringLiteral("protonpass")
-        ? PasswordManager::Type::ProtonPass
-        : PasswordManager::Type::Bitwarden;
-
-    if (m_passwordManager && m_passwordManager->type() == configuredType) {
+    if (m_passwordManager->isConfiguredProvider()) {
         m_passwordManager->reloadSettings();
         return;
     }
@@ -1280,8 +1258,7 @@ bool QuickWindow::eventFilter(QObject* watched, QEvent* event)
         || watched == m_authEmailLabel
         || watched == m_authPasswordLabel
         || watched == m_authMethodLabel
-        || watched == m_authCodeLabel
-        || watched == m_authExtraPasswordLabel;
+        || watched == m_authCodeLabel;
     if (authDragSurface) {
         if (event->type() == QEvent::MouseButtonPress) {
             auto* mouseEvent = static_cast<QMouseEvent*>(event);
@@ -1565,16 +1542,13 @@ bool QuickWindow::logoutVault(QString* errorMessage)
     return loggedOut;
 }
 
-bool QuickWindow::logoutPasswordManager(const QString& managerType, QString* errorMessage)
+bool QuickWindow::logoutPasswordManager(const QString& providerId, QString* errorMessage)
 {
-    const PasswordManager::Type targetType = managerType == QStringLiteral("protonpass")
-        ? PasswordManager::Type::ProtonPass
-        : PasswordManager::Type::Bitwarden;
-    if (m_passwordManager->type() == targetType)
+    // The active provider also needs its cached vault and UI torn down.
+    if (m_passwordManager->providerId() == providerId)
         return logoutVault(errorMessage);
 
-    PasswordManager target(targetType);
-    return target.logout(errorMessage);
+    return m_passwordManager->logoutProvider(providerId, errorMessage);
 }
 
 void QuickWindow::preloadVault()
@@ -1672,9 +1646,7 @@ void QuickWindow::showQuick()
 
     if (m_itemsWatcher.isRunning() && m_passwordManager->hasSession()) {
         m_quietItemLoad = false;
-        setBusy(true, uiText("Bitwarden 항목 불러오는 중...", "Loading Bitwarden items..."));
-        if (m_passwordManager->type() == PasswordManager::Type::ProtonPass)
-            setBusy(true, uiText("Proton Pass 항목 불러오는 중...", "Loading Proton Pass items..."));
+        setBusy(true, m_passwordManager->activityText(VaultActivity::LoadingItems));
         m_search->setEnabled(true);
         m_search->setFocus();
         return;
@@ -1717,9 +1689,7 @@ void QuickWindow::openSettings()
         if (!logoutPasswordManager(dialog.logoutPasswordManagerType(), &errorMessage) && !errorMessage.isEmpty()) {
             QMessageBox::warning(
                 isVisible() ? this : nullptr,
-                dialog.logoutPasswordManagerType() == QStringLiteral("protonpass")
-                    ? QStringLiteral("Proton Pass")
-                    : uiText("Bitwarden 로그아웃", "Bitwarden Logout"),
+                PasswordManager::providerInfo(dialog.logoutPasswordManagerType()).logoutFailureTitle,
                 errorMessage);
         }
         return;
@@ -1765,7 +1735,6 @@ void QuickWindow::resetApplicationData()
     auto* watcher = new QFutureWatcher<void>(this);
     connect(watcher, &QFutureWatcher<void>::finished, this, [this, watcher] {
         watcher->deleteLater();
-        BwClient::clearStoredSessionData();
         AppSettings::resetUserData();
 
         ++m_clipboardGeneration;
@@ -1779,15 +1748,7 @@ void QuickWindow::resetApplicationData()
         });
     });
     watcher->setFuture(QtConcurrent::run([activeManager] {
-        QString ignoredError;
-        const PasswordManager::Type activeType = activeManager->type();
-        activeManager->logout(&ignoredError);
-
-        const PasswordManager::Type otherType = activeType == PasswordManager::Type::Bitwarden
-            ? PasswordManager::Type::ProtonPass
-            : PasswordManager::Type::Bitwarden;
-        PasswordManager otherManager(otherType);
-        otherManager.logout(&ignoredError);
+        activeManager->resetAllProviders();
     }));
 }
 
@@ -1880,16 +1841,16 @@ void QuickWindow::updateAuthTexts()
     if (!m_authPanel)
         return;
 
-    const bool protonPass = m_passwordManager->type() == PasswordManager::Type::ProtonPass;
-    m_authBrowserLogin->setText(uiText("브라우저 로그인", "Browser sign-in"));
-    m_authBrowserLogin->setVisible(protonPass);
+    const VaultAuthDescriptor auth = currentAuthDescriptor();
+    m_authBrowserLogin->setText(auth.externalLoginLabel);
+    m_authBrowserLogin->setVisible(auth.showsExternalLoginButton);
 
     {
         const QSignalBlocker blocker(m_authPasswordManager);
         m_authPasswordManager->clear();
-        m_authPasswordManager->addItem(QStringLiteral("Bitwarden"), QStringLiteral("bitwarden"));
-        m_authPasswordManager->addItem(QStringLiteral("Proton Pass"), QStringLiteral("protonpass"));
-        const int managerIndex = m_authPasswordManager->findData(AppSettings::passwordManagerType());
+        for (const VaultProviderInfo& provider : PasswordManager::providers())
+            m_authPasswordManager->addItem(provider.displayName, provider.id);
+        const int managerIndex = m_authPasswordManager->findData(PasswordManager::configuredProviderId());
         m_authPasswordManager->setCurrentIndex(managerIndex >= 0 ? managerIndex : 0);
     }
 
@@ -1919,42 +1880,25 @@ void QuickWindow::updateAuthTexts()
     m_authAccountLabel->setText(uiText("계정", "Account"));
     m_authServerLabel->setText(uiText("서버", "Server"));
     m_authEmailLabel->setText(uiText("이메일", "Email"));
-    m_authPasswordLabel->setText(protonPass ? uiText("비밀번호", "Password") : uiText("마스터 비밀번호", "Master password"));
+    m_authPasswordLabel->setText(auth.passwordLabel);
     m_authMethodLabel->setText(uiText("2단계 방식", "Two-step method"));
     m_authCodeLabel->setText(uiText("2단계 코드", "Two-factor code"));
-    m_authExtraPasswordLabel->setText(uiText("Pass 추가 비밀번호", "Pass extra password"));
     m_authCustomServer->setPlaceholderText("https://your.bitwarden.example.com");
-    if (!protonPass && m_authCustomServer->text().trimmed().isEmpty())
+    if (auth.showsServerSelector && m_authCustomServer->text().trimmed().isEmpty())
         m_authCustomServer->setText(AppSettings::customBitwardenServerUrl());
     m_authEmail->setPlaceholderText("name@example.com");
     m_authCode->setPlaceholderText(uiText("필요한 경우에만 입력", "Only if required"));
-    m_authExtraPassword->setPlaceholderText(uiText("설정한 경우에만 입력", "Only if configured"));
     m_authCancel->setText(uiText("취소", "Cancel"));
 
-    if (m_authMode == AuthMode::Unlock && !protonPass) {
-        m_authTitle->setText(uiText("Bitwarden 잠금 해제", "Unlock Bitwarden"));
-        m_authNote->setText(uiText("마스터 비밀번호를 입력하면 이 창에서 바로 검색을 시작할 수 있습니다.",
-                                   "Enter your master password to start searching in this window."));
-        m_authSubmit->setText(uiText("잠금 해제", "Unlock"));
-        return;
-    }
+    m_authTitle->setText(auth.title);
+    m_authNote->setText(auth.note);
+    m_authSubmit->setText(auth.submitLabel);
+}
 
-    if (m_authMode == AuthMode::Unlock && protonPass) {
-        m_authTitle->setText(uiText("Proton Pass 잠금 해제", "Unlock Proton Pass"));
-        m_authNote->setText(uiText("Proton Pass CLI 세션이 잠겨 있습니다. CLI에서 잠금을 해제하거나 브라우저 로그인을 다시 수행한 뒤 연결 확인을 누르세요.",
-                                   "The Proton Pass CLI session is locked. Unlock it in the CLI or sign in again, then check the connection."));
-        m_authSubmit->setText(uiText("연결 확인", "Check connection"));
-        return;
-    }
-
-    m_authTitle->setText(protonPass ? uiText("Proton Pass 로그인", "Proton Pass Login")
-                                    : uiText("Bitwarden 로그인", "Bitwarden Login"));
-    m_authNote->setText(protonPass
-            ? uiText("브라우저 로그인을 누르면 CLI 창이 열립니다. 표시된 링크로 로그인을 마친 뒤 연결 확인을 누르세요. 이미 로그인되어 있다면 연결 확인만 누르면 됩니다. 잠긴 세션은 CLI에서 잠금 해제하세요.",
-                     "Browser sign-in opens a CLI window. Follow its link, finish signing in, then check the connection. Already signed in? Just check the connection. Unlock locked sessions in the CLI.")
-            : uiText("처음 사용하는 경우 Bitwarden CLI 계정 로그인이 먼저 필요합니다.",
-                     "First use requires logging in to your Bitwarden CLI account."));
-    m_authSubmit->setText(protonPass ? uiText("연결 확인", "Check connection") : uiText("로그인", "Log in"));
+VaultAuthDescriptor QuickWindow::currentAuthDescriptor() const
+{
+    return m_passwordManager->authDescriptor(
+        m_authMode == AuthMode::Unlock ? VaultAuthStage::Unlock : VaultAuthStage::Login);
 }
 
 void QuickWindow::updateFooter()
@@ -2249,22 +2193,14 @@ void QuickWindow::startItemLoad(bool forceRefresh, bool quiet)
 
     m_quietItemLoad = quiet;
     if (!quiet)
-        setBusy(true, forceRefresh
-                ? uiText("Bitwarden 동기화 중...", "Syncing Bitwarden...")
-                : uiText("Bitwarden 항목 불러오는 중...", "Loading Bitwarden items..."));
-
-    if (!quiet && m_passwordManager->type() == PasswordManager::Type::ProtonPass) {
-        setBusy(true, forceRefresh
-                ? uiText("Proton Pass 동기화 중...", "Syncing Proton Pass...")
-                : uiText("Proton Pass 항목 불러오는 중...", "Loading Proton Pass items..."));
-    }
+        setBusy(true, m_passwordManager->activityText(forceRefresh ? VaultActivity::Syncing : VaultActivity::LoadingItems));
 
     const quint64 generation = m_vaultGeneration;
     const auto manager = m_passwordManager;
     m_itemsWatcher.setFuture(QtConcurrent::run([manager, forceRefresh, generation] {
         ItemsResult result;
         result.generation = generation;
-        if (manager->statusInfo(&result.errorMessage).status != PasswordManager::VaultStatus::Unlocked) {
+        if (manager->statusInfo(&result.errorMessage).status != VaultStatus::Unlocked) {
             if (result.errorMessage.isEmpty())
                 result.errorMessage = uiText("보관함 세션이 잠겨 있거나 로그아웃되었습니다.", "Vault session is locked or signed out.");
             return result;
@@ -2526,9 +2462,7 @@ void QuickWindow::moveSelection(int delta)
 void QuickWindow::prepareVault(bool interactive)
 {
     const auto preparingText = [this]() {
-        return m_passwordManager->type() == PasswordManager::Type::ProtonPass
-            ? uiText("Proton Pass 준비 중...", "Preparing Proton Pass...")
-            : uiText("Bitwarden 준비 중...", "Preparing Bitwarden...");
+        return m_passwordManager->activityText(VaultActivity::Preparing);
     };
 
     if (m_prepareWatcher.isRunning() || m_authWatcher.isRunning()) {
@@ -2601,10 +2535,10 @@ void QuickWindow::handlePrepareFinished()
     }
     m_list->setEnabled(true);
 
-    if (!result.available || result.statusInfo.status != PasswordManager::VaultStatus::Unlocked) {
+    if (!result.available || result.statusInfo.status != VaultStatus::Unlocked) {
         clearVaultCache();
-        if (result.statusInfo.status == PasswordManager::VaultStatus::Unauthenticated
-            || result.statusInfo.status == PasswordManager::VaultStatus::Locked) {
+        if (result.statusInfo.status == VaultStatus::Unauthenticated
+            || result.statusInfo.status == VaultStatus::Locked) {
             m_passwordManager->clearSession();
         }
     }
@@ -2638,7 +2572,7 @@ void QuickWindow::handlePrepareFinished()
     m_currentServerUrl = result.statusInfo.serverUrl;
 
     switch (result.statusInfo.status) {
-    case PasswordManager::VaultStatus::Unauthenticated:
+    case VaultStatus::Unauthenticated:
         m_syncing = false;
         if ((silentRetry || background) && !isVisible())
             return;
@@ -2649,7 +2583,7 @@ void QuickWindow::handlePrepareFinished()
 
         showAuthPanel(AuthMode::Login);
         return;
-    case PasswordManager::VaultStatus::Locked:
+    case VaultStatus::Locked:
         m_syncing = false;
         if ((silentRetry || background) && !isVisible())
             return;
@@ -2660,7 +2594,7 @@ void QuickWindow::handlePrepareFinished()
 
         showAuthPanel(AuthMode::Unlock);
         return;
-    case PasswordManager::VaultStatus::Unlocked:
+    case VaultStatus::Unlocked:
         m_preloadRetryTimer.stop();
         if (m_itemsReady) {
             const bool detailWindowActive = QApplication::activeWindow()
@@ -2699,7 +2633,7 @@ void QuickWindow::handlePrepareFinished()
         m_search->setFocus();
         startItemLoad(m_syncing, false);
         return;
-    case PasswordManager::VaultStatus::Unknown:
+    case VaultStatus::Unknown:
         m_syncing = false;
         if (preloading) {
             schedulePreloadRetry(30000);
@@ -2709,9 +2643,7 @@ void QuickWindow::handlePrepareFinished()
         hideAuthPanel();
         m_search->setEnabled(false);
         setStatus(result.errorMessage.isEmpty()
-                ? (m_passwordManager->type() == PasswordManager::Type::ProtonPass
-                        ? uiText("Proton Pass 상태를 확인하지 못했습니다.", "Could not check Proton Pass status.")
-                        : uiText("Bitwarden 상태를 확인하지 못했습니다.", "Could not check Bitwarden status."))
+                ? m_passwordManager->activityText(VaultActivity::StatusUnavailable)
                 : result.errorMessage);
         return;
     }
@@ -2722,13 +2654,14 @@ void QuickWindow::focusAuthPrimaryInput()
     if (m_authMode == AuthMode::None)
         return;
 
-    if (m_passwordManager->type() == PasswordManager::Type::ProtonPass) {
+    const VaultAuthDescriptor auth = currentAuthDescriptor();
+    if (!auth.showsPassword) {
         if (m_authSubmit)
             m_authSubmit->setFocus();
         return;
     }
 
-    if (m_authMode == AuthMode::Login && m_authEmail && m_authEmail->text().trimmed().isEmpty()) {
+    if (auth.showsEmail && m_authEmail && m_authEmail->text().trimmed().isEmpty()) {
         m_authEmail->setFocus();
         return;
     }
@@ -2770,34 +2703,29 @@ void QuickWindow::showAuthPanel(AuthMode mode)
     m_authMode = mode;
     updateAuthTexts();
 
-    const bool loginMode = mode == AuthMode::Login;
-    const bool unlockMode = mode == AuthMode::Unlock;
-    const bool protonPass = m_passwordManager->type() == PasswordManager::Type::ProtonPass;
-    const bool supportsServerSelection = m_passwordManager->supportsServerSelection();
-    const bool supportsMethodSelection = m_passwordManager->supportsTwoFactorMethodSelection();
+    const bool authVisible = mode != AuthMode::None;
+    const VaultAuthDescriptor auth = currentAuthDescriptor();
     const bool customServer = m_authServer->currentData().toString() == "custom";
     const QString accountText = m_currentUserEmail.isEmpty()
         ? uiText("로그인된 계정", "Signed-in account")
         : m_currentUserEmail;
 
     m_authAccount->setText(accountText);
-    m_authPasswordManagerLabel->setVisible(loginMode);
-    m_authPasswordManager->setVisible(loginMode);
-    m_authAccountLabel->setVisible(unlockMode);
-    m_authAccount->setVisible(unlockMode);
-    m_authServerLabel->setVisible(loginMode && supportsServerSelection);
-    m_authServer->setVisible(loginMode && supportsServerSelection);
-    m_authCustomServer->setVisible(loginMode && supportsServerSelection && customServer);
-    m_authEmailLabel->setVisible(loginMode && !protonPass);
-    m_authEmail->setVisible(loginMode && !protonPass);
-    m_authPasswordLabel->setVisible(!protonPass);
-    m_authPassword->setVisible(!protonPass);
-    m_authMethodLabel->setVisible(loginMode && supportsMethodSelection);
-    m_authMethod->setVisible(loginMode && supportsMethodSelection);
-    m_authCodeLabel->setVisible(loginMode && !protonPass);
-    m_authCode->setVisible(loginMode && !protonPass);
-    m_authExtraPasswordLabel->setVisible(false);
-    m_authExtraPassword->setVisible(false);
+    m_authPasswordManagerLabel->setVisible(authVisible && auth.showsProviderSelector);
+    m_authPasswordManager->setVisible(authVisible && auth.showsProviderSelector);
+    m_authAccountLabel->setVisible(authVisible && auth.showsAccount);
+    m_authAccount->setVisible(authVisible && auth.showsAccount);
+    m_authServerLabel->setVisible(authVisible && auth.showsServerSelector);
+    m_authServer->setVisible(authVisible && auth.showsServerSelector);
+    m_authCustomServer->setVisible(authVisible && auth.showsServerSelector && customServer);
+    m_authEmailLabel->setVisible(authVisible && auth.showsEmail);
+    m_authEmail->setVisible(authVisible && auth.showsEmail);
+    m_authPasswordLabel->setVisible(authVisible && auth.showsPassword);
+    m_authPassword->setVisible(authVisible && auth.showsPassword);
+    m_authMethodLabel->setVisible(authVisible && auth.showsTwoFactorMethod);
+    m_authMethod->setVisible(authVisible && auth.showsTwoFactorMethod);
+    m_authCodeLabel->setVisible(authVisible && auth.showsTwoFactorCode);
+    m_authCode->setVisible(authVisible && auth.showsTwoFactorCode);
 
     m_list->clear();
     m_list->setVisible(false);
@@ -2815,9 +2743,9 @@ void QuickWindow::showAuthPanel(AuthMode mode)
     updateWindowSize();
     moveToConfiguredPosition();
 
-    if (protonPass) {
+    if (!auth.showsPassword) {
         m_authSubmit->setFocus();
-    } else if (loginMode && m_authEmail->text().trimmed().isEmpty()) {
+    } else if (auth.showsEmail && m_authEmail->text().trimmed().isEmpty()) {
         m_authEmail->setFocus();
     } else {
         m_authPassword->setFocus();
@@ -2834,8 +2762,6 @@ void QuickWindow::hideAuthPanel()
         m_authPassword->clear();
     if (m_authCode)
         m_authCode->clear();
-    if (m_authExtraPassword)
-        m_authExtraPassword->clear();
     if (m_search) {
         m_search->setVisible(true);
         m_search->setPlaceholderText(uiText("비밀번호 검색", "Password search"));
@@ -2849,7 +2775,7 @@ void QuickWindow::hideAuthPanel()
 
 QString QuickWindow::selectedAuthServerUrl() const
 {
-    if (!m_passwordManager->supportsServerSelection())
+    if (m_authMode != AuthMode::Login || !currentAuthDescriptor().showsServerSelector)
         return {};
 
     const QString mode = m_authServer->currentData().toString();
@@ -2895,7 +2821,6 @@ void QuickWindow::setAuthInputsEnabled(bool enabled)
     m_authPassword->setEnabled(enabled);
     m_authMethod->setEnabled(enabled);
     m_authCode->setEnabled(enabled);
-    m_authExtraPassword->setEnabled(enabled);
     m_authCancel->setEnabled(enabled);
     m_authSubmit->setEnabled(enabled);
     m_authBrowserLogin->setEnabled(enabled);
@@ -2910,9 +2835,7 @@ void QuickWindow::syncVault()
         return;
 
     if (!m_passwordManager->hasSession()) {
-        setStatus(uiText("Bitwarden 잠금 해제가 먼저 필요합니다.", "Unlock Bitwarden first."));
-        if (m_passwordManager->type() == PasswordManager::Type::ProtonPass)
-            setStatus(uiText("Proton Pass 로그인이 먼저 필요합니다.", "Sign in to Proton Pass first."));
+        setStatus(m_passwordManager->activityText(VaultActivity::SessionRequired));
         prepareVault();
         return;
     }
@@ -3077,21 +3000,21 @@ void QuickWindow::submitAuth()
     if (m_authMode == AuthMode::None || m_authWatcher.isRunning())
         return;
 
-    if (m_passwordManager->type() == PasswordManager::Type::ProtonPass) {
+    const VaultAuthDescriptor auth = currentAuthDescriptor();
+    if (auth.submitVerifiesOnly()) {
         prepareVault(true);
         return;
     }
 
     QString password = m_authPassword->text();
-    const bool loginMode = m_authMode == AuthMode::Login;
+    const bool loginMode = auth.flow == VaultAuthFlow::CredentialLogin;
     const QString serverMode = m_authServer->currentData().toString();
     const QString serverUrl = selectedAuthServerUrl();
     const QString email = m_authEmail->text();
     const QString method = m_authMethod->currentData().toString();
     const QString code = m_authCode->text();
-    QString extraPassword = m_authExtraPassword->text();
 
-    if (loginMode && m_passwordManager->supportsServerSelection() && serverUrl.isEmpty()) {
+    if (loginMode && auth.showsServerSelector && serverUrl.isEmpty()) {
         setStatus(uiText("사용자 지정 서버 주소를 입력하세요.",
                          "Enter the custom server URL."));
         m_authCustomServer->setFocus();
@@ -3099,34 +3022,31 @@ void QuickWindow::submitAuth()
         return;
     }
 
-    if (loginMode && m_passwordManager->supportsServerSelection()) {
+    if (loginMode && auth.showsServerSelector) {
         AppSettings::setBitwardenServerMode(serverMode);
         AppSettings::setCustomBitwardenServerUrl(m_authCustomServer->text());
     }
 
     setAuthInputsEnabled(false);
-    const QString managerName = m_passwordManager->displayName();
-    setBusy(true, loginMode
-            ? uiText("%1 로그인 중...", "Logging in to %1...").arg(managerName)
-            : uiText("%1 잠금 해제 중...", "Unlocking %1...").arg(managerName));
+    setBusy(true, m_passwordManager->activityText(loginMode ? VaultActivity::LoggingIn : VaultActivity::Unlocking));
 
     const quint64 generation = m_vaultGeneration;
     const auto manager = m_passwordManager;
-    m_authWatcher.setFuture(QtConcurrent::run([manager, loginMode, serverUrl, email, password, method, code, extraPassword, generation] {
+    m_authWatcher.setFuture(QtConcurrent::run([manager, loginMode, serverUrl, email, password, method, code, generation] {
         AuthResult result;
         result.generation = generation;
         result.loginMode = loginMode;
         QString errorMessage;
 
         if (loginMode) {
-            PasswordManager::AuthRequest request;
-            request.serverUrl = serverUrl;
-            request.email = email;
-            request.password = password;
-            request.twoFactorMethod = method;
-            request.twoFactorCode = code;
-            request.extraPassword = extraPassword;
-            result.ok = manager->loginWithCredentials(request, &errorMessage);
+            VaultCredentials credentials;
+            credentials.serverUrl = serverUrl;
+            credentials.email = email;
+            credentials.password = password;
+            credentials.twoFactorMethod = method;
+            credentials.twoFactorCode = code;
+            result.ok = manager->loginWithCredentials(credentials, &errorMessage);
+            credentials.password.fill(QChar('\0'));
         } else {
             result.ok = manager->unlockWithPassword(password, &errorMessage);
         }
@@ -3136,7 +3056,6 @@ void QuickWindow::submitAuth()
     }));
 
     password.fill(QChar('\0'));
-    extraPassword.fill(QChar('\0'));
 }
 
 void QuickWindow::handleAuthFinished()
@@ -3149,7 +3068,6 @@ void QuickWindow::handleAuthFinished()
     setAuthInputsEnabled(true);
     updateAuthTexts();
     m_authPassword->clear();
-    m_authExtraPassword->clear();
 
     if (result.generation != m_vaultGeneration)
         return;

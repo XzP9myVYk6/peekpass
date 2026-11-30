@@ -5,54 +5,36 @@
 #include <QMutex>
 #include <QProcessEnvironment>
 #include "CliRunner.h"
-#include "VaultTypes.h"
+#include "VaultProvider.h"
 
-class BwClient
+class BwClient final : public VaultProvider
 {
 public:
-    enum class VaultStatus
-    {
-        Unknown,
-        Unauthenticated,
-        Locked,
-        Unlocked
-    };
-
-    struct StatusInfo
-    {
-        VaultStatus status = VaultStatus::Unknown;
-        QString userEmail;
-        QString serverUrl;
-    };
-
     BwClient();
 
-    bool hasSession() const;
-    QString program() const;
-    void reloadSettings();
-    void clearSession();
-    static void clearStoredSessionData();
+    QString providerId() const override;
+    bool hasSession() const override;
+    QString program() const override;
+    void reloadSettings() override;
+    void clearSession() override;
+    void clearStoredSession() override;
 
-    bool isAvailable(QString* errorMessage = nullptr) const;
-    StatusInfo statusInfo(QString* errorMessage = nullptr);
+    bool isAvailable(QString* errorMessage = nullptr) const override;
+    VaultStatusInfo statusInfo(QString* errorMessage = nullptr) override;
     VaultStatus status(QString* errorMessage = nullptr);
     bool configureServer(const QString& serverUrl, QString* errorMessage = nullptr);
-    bool loginWithCredentials(const QString& serverUrl,
-        const QString& email,
-        const QString& password,
-        const QString& method,
-        const QString& code,
-        QString* errorMessage = nullptr);
-    bool unlockWithPassword(const QString& password, QString* errorMessage = nullptr);
-    bool lock(QString* errorMessage = nullptr);
-    bool logout(QString* errorMessage = nullptr);
-    bool sync(QString* errorMessage = nullptr) const;
+    bool startExternalLogin(QString* errorMessage = nullptr) const override;
+    bool loginWithCredentials(const VaultCredentials& credentials, QString* errorMessage = nullptr) override;
+    bool unlockWithPassword(const QString& password, QString* errorMessage = nullptr) override;
+    bool lock(QString* errorMessage = nullptr) override;
+    bool logout(QString* errorMessage = nullptr) override;
+    bool sync(QString* errorMessage = nullptr) const override;
 
-    QVector<VaultItem> listItems(QString* errorMessage = nullptr) const;
-    QString getPassword(const QString& itemId, QString* errorMessage = nullptr) const;
-    QString getUsername(const QString& itemId, QString* errorMessage = nullptr) const;
-    QString getTotp(const QString& itemId, QString* errorMessage = nullptr) const;
-    VaultItem getItem(const QString& itemId, QString* errorMessage = nullptr) const;
+    QVector<VaultItem> listItems(QString* errorMessage = nullptr) const override;
+    QString getPassword(const QString& itemId, QString* errorMessage = nullptr) const override;
+    QString getUsername(const QString& itemId, QString* errorMessage = nullptr) const override;
+    QString getTotp(const QString& itemId, QString* errorMessage = nullptr) const override;
+    VaultItem getItem(const QString& itemId, QString* errorMessage = nullptr) const override;
 
     // Pure parser for one `bw` item JSON object; always sets providerId to "bitwarden".
     static VaultItem parseItem(const QJsonObject& object);

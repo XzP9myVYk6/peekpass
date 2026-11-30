@@ -54,9 +54,9 @@ int main(int argc, char* argv[])
     qputenv("PROTON_PASS_PERSONAL_ACCESS_TOKEN", "must-not-be-used");
     check(!client.hasSession(), QStringLiteral("Session must be verified before use."));
 
-    const ProtonPassClient::StatusInfo status = client.statusInfo(&error);
+    const VaultStatusInfo status = client.statusInfo(&error);
     check(client.hasSession(), QStringLiteral("Verified session was not marked active."));
-    check(status.status == ProtonPassClient::Status::Unlocked,
+    check(status.status == VaultStatus::Unlocked,
         QStringLiteral("Authenticated status was not reported as unlocked: %1").arg(error));
     check(status.userEmail == QStringLiteral("tester@proton.me"),
         QStringLiteral("Status email was parsed incorrectly."));
@@ -101,15 +101,15 @@ int main(int argc, char* argv[])
     check(!client.hasSession(), QStringLiteral("Logout did not clear the session."));
 
     qputenv("PEEKPASS_FAKE_PASS_MODE", "unauthenticated");
-    const ProtonPassClient::StatusInfo unauthenticated = client.statusInfo(&error);
-    check(unauthenticated.status == ProtonPassClient::Status::Unauthenticated,
+    const VaultStatusInfo unauthenticated = client.statusInfo(&error);
+    check(unauthenticated.status == VaultStatus::Unauthenticated,
         QStringLiteral("Unauthenticated CLI response was not recognized: %1").arg(error));
     check(error.isEmpty(), QStringLiteral("Expected unauthenticated status to be handled without an error."));
     qunsetenv("PEEKPASS_FAKE_PASS_MODE");
 
     client.statusInfo(&error);
     qputenv("PEEKPASS_FAKE_PASS_MODE", "locked");
-    check(client.statusInfo(&error).status == ProtonPassClient::Status::Locked,
+    check(client.statusInfo(&error).status == VaultStatus::Locked,
         QStringLiteral("Externally locked session was not recognized."));
     check(!client.hasSession(), QStringLiteral("Externally locked session remained usable."));
     qunsetenv("PEEKPASS_FAKE_PASS_MODE");
