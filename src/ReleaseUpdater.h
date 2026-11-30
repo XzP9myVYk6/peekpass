@@ -188,6 +188,7 @@ public:
     static int compareVersions(const QString& a, const QString& b);
     static bool isTrustedDownloadUrl(const QUrl& url);
     static bool isTrustedReleasePageUrl(const QUrl& url);
+    static bool isTrustedMetadataUrl(const QUrl& url, const QUrl& configuredApiUrl = {});
     // Returns `candidate` if trusted, otherwise the canonical releases page.
     static QUrl safeReleasePageUrl(const QString& candidate);
     static QUrl defaultReleaseApiUrl();
@@ -268,6 +269,7 @@ private:
     std::unique_ptr<QFile> m_partFile;
     QString m_partFilePath;
     QString m_finalInstallerPath;
+    quint64 m_installGeneration = 0;
     State m_state = State::Idle;
     InstallError m_lastError = InstallError::None;
 };

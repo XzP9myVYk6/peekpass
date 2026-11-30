@@ -95,6 +95,24 @@ int main(int argc, char** argv)
     session.prepareOnShow();
     check(session.ready() && foreground == 0, "Reopen promoted a silent sync.");
     check(until([&] { return syncs == 1; }), "Silent sync failed.");
+
+    // Ready cache experiencing a background list failure clears stale items and auto-recovers.
+    const int invalidationsBeforeRefreshFail = invalidations;
+    {
+        QMutexLocker lock(&proton->mutex);
+        proton->listError = QStringLiteral("transient refresh list failure");
+    }
+    session.setVisible(false);
+    session.sync(true);
+    check(until([&] { return invalidations > invalidationsBeforeRefreshFail && !session.ready() && session.items().isEmpty(); }),
+        "Background list failure on a ready cache did not clear stale items.");
+    {
+        QMutexLocker lock(&proton->mutex);
+        proton->listError.clear();
+    }
+    check(until([&] { return session.ready() && !session.items().isEmpty(); }),
+        "Background list failure did not auto-recover cached items.");
+    session.setVisible(true);
     {
         QMutexLocker lock(&proton->mutex);
         proton->status = VaultStatus::Locked;

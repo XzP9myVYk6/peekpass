@@ -68,6 +68,7 @@ private:
     QPushButton* m_closeButton = nullptr;
     QLabel* m_loadingLabel = nullptr;
     QProgressBar* m_loadingBar = nullptr;
+    QVector<QString> m_rowSecrets;
     QVector<LiveTotpBinding> m_liveTotpBindings;
     QTimer m_totpTimer;
 

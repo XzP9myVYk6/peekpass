@@ -266,6 +266,34 @@ bool ReleaseUpdater::isTrustedReleasePageUrl(const QUrl& url)
         && url.path().startsWith(QStringLiteral("/XzP9myVYk6/peekpass"), Qt::CaseInsensitive);
 }
 
+bool ReleaseUpdater::isTrustedMetadataUrl(const QUrl& url, const QUrl& configuredApiUrl)
+{
+    if (!url.isValid())
+        return false;
+
+    const QString scheme = url.scheme().toLower();
+    const QString host = url.host().toLower();
+    if (scheme == QStringLiteral("https")
+        && host == QStringLiteral("api.github.com")
+        && url.path().startsWith(QStringLiteral("/repos/XzP9myVYk6/peekpass/"), Qt::CaseInsensitive)) {
+        return true;
+    }
+
+    if (configuredApiUrl.isValid() && !configuredApiUrl.isEmpty()
+        && scheme == configuredApiUrl.scheme().toLower()
+        && host == configuredApiUrl.host().toLower()
+        && url.port(-1) == configuredApiUrl.port(-1)) {
+        return true;
+    }
+
+    if (!qEnvironmentVariableIsEmpty("PEEKPASS_UPDATE_API_URL")
+        && (host == QStringLiteral("127.0.0.1") || host == QStringLiteral("localhost"))) {
+        return scheme == QStringLiteral("http") || scheme == QStringLiteral("https");
+    }
+
+    return false;
+}
+
 QUrl ReleaseUpdater::safeReleasePageUrl(const QString& candidate)
 {
     const QUrl url(candidate);
@@ -431,11 +459,37 @@ void ReleaseUpdater::checkForUpdates(bool interactive)
         return;
     }
 
+    const QUrl apiUrl = releaseApiUrl();
+    if (!isTrustedMetadataUrl(apiUrl, m_releaseApiUrl)) {
+        emit checkFinished(
+            CheckOutcome::NetworkError,
+            {},
+            interactive,
+            uiText("Could not check for updates.\n\n%1", "업데이트를 확인하지 못했습니다.\n\n%1")
+                .arg(uiText("Download redirected to an untrusted host.",
+                    "다운로드가 신뢰할 수 없는 호스트로 리디렉션되었습니다.")));
+        return;
+    }
+
     m_checkInteractive = interactive;
     m_checkPayload.clear();
-    ReleaseTransfer* transfer = m_transport->get(releaseApiUrl(), ReleaseTransport::Purpose::ReleaseMetadata, this);
+    ReleaseTransfer* transfer = m_transport->get(apiUrl, ReleaseTransport::Purpose::ReleaseMetadata, this);
     m_checkTransfer = transfer;
 
+    connect(transfer, &ReleaseTransfer::redirected, this, [this](const QUrl& url) {
+        if (!isTrustedMetadataUrl(url, m_releaseApiUrl)) {
+            releaseTransfer(m_checkTransfer);
+            m_checkPayload.clear();
+            const bool interactiveCheck = std::exchange(m_checkInteractive, false);
+            emit checkFinished(
+                CheckOutcome::NetworkError,
+                {},
+                interactiveCheck,
+                uiText("Could not check for updates.\n\n%1", "업데이트를 확인하지 못했습니다.\n\n%1")
+                    .arg(uiText("Download redirected to an untrusted host.",
+                        "다운로드가 신뢰할 수 없는 호스트로 리디렉션되었습니다.")));
+        }
+    });
     connect(transfer, &ReleaseTransfer::dataReceived, this, [this](const QByteArray& chunk) {
         if (m_checkPayload.size() + chunk.size() <= MaxMetadataBytes)
             m_checkPayload.append(chunk);
@@ -450,6 +504,17 @@ void ReleaseUpdater::checkForUpdates(bool interactive)
 void ReleaseUpdater::finishCheck(const QByteArray& payload, const ReleaseTransferResult& result)
 {
     const bool interactive = std::exchange(m_checkInteractive, false);
+
+    if (result.finalUrl.isValid() && !isTrustedMetadataUrl(result.finalUrl, m_releaseApiUrl)) {
+        emit checkFinished(
+            CheckOutcome::NetworkError,
+            {},
+            interactive,
+            uiText("Could not check for updates.\n\n%1", "업데이트를 확인하지 못했습니다.\n\n%1")
+                .arg(uiText("Download redirected to an untrusted host.",
+                    "다운로드가 신뢰할 수 없는 호스트로 리디렉션되었습니다.")));
+        return;
+    }
 
     if (!result.networkOk || !isAcceptableHttpStatus(result.httpStatus)) {
         const QString detail = result.errorString.isEmpty()
@@ -616,8 +681,13 @@ void ReleaseUpdater::startInstall(const UpdateReleaseInfo& info)
         return;
     }
 
+    const quint64 generation = ++m_installGeneration;
     setState(State::Downloading);
+    if (m_installGeneration != generation || m_state != State::Downloading)
+        return;
     emit downloadProgress(0, qMax<qint64>(0, info.installerSize));
+    if (m_installGeneration != generation || m_state != State::Downloading)
+        return;
 
     ReleaseTransfer* transfer = m_transport->get(installerUrl, ReleaseTransport::Purpose::Installer, this);
     m_installerTransfer = transfer;
@@ -672,7 +742,10 @@ void ReleaseUpdater::onInstallerFinished(const ReleaseTransferResult& result)
         return;
     }
 
+    const quint64 generation = m_installGeneration;
     setState(State::VerifyingChecksum);
+    if (m_installGeneration != generation || m_state != State::VerifyingChecksum)
+        return;
     m_checksumPayload.clear();
     ReleaseTransfer* transfer = m_transport->get(
         QUrl(m_installInfo.checksumsUrl), ReleaseTransport::Purpose::Checksums, this);
@@ -754,7 +827,10 @@ void ReleaseUpdater::verifyStageAndLaunch(const QString& expectedSha256)
         return;
     }
 
+    const quint64 generation = m_installGeneration;
     setState(State::Staging);
+    if (m_installGeneration != generation || m_state != State::Staging)
+        return;
     m_partFile.reset();
     QFile::remove(m_finalInstallerPath);
     if (!QFile::rename(m_partFilePath, m_finalInstallerPath)) {
@@ -767,6 +843,8 @@ void ReleaseUpdater::verifyStageAndLaunch(const QString& expectedSha256)
 
     AppSettings::setSkippedUpdateVersion({});
     setState(State::Launching);
+    if (m_installGeneration != generation || m_state != State::Launching)
+        return;
 
     const bool started = m_launcher && m_launcher->launch(
         m_finalInstallerPath,
@@ -787,6 +865,7 @@ void ReleaseUpdater::cancelInstall()
     if (!isInstalling())
         return;
 
+    ++m_installGeneration;
     releaseTransfer(m_installerTransfer);
     releaseTransfer(m_checksumTransfer);
     m_checksumPayload.clear();

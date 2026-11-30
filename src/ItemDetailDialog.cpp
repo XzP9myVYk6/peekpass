@@ -487,6 +487,9 @@ ItemDetailDialog::ItemDetailDialog(const QString& itemId,
 ItemDetailDialog::~ItemDetailDialog()
 {
     m_totpTimer.stop();
+    for (QString& secret : m_rowSecrets)
+        scrubSecretString(secret);
+    m_rowSecrets.clear();
     for (LiveTotpBinding& binding : m_liveTotpBindings)
         scrubSecretString(binding.secretOrUri);
     m_liveTotpBindings.clear();
@@ -584,6 +587,9 @@ void ItemDetailDialog::updateWindowMask()
 void ItemDetailDialog::rebuildContent()
 {
     m_totpTimer.stop();
+    for (QString& secret : m_rowSecrets)
+        scrubSecretString(secret);
+    m_rowSecrets.clear();
     for (LiveTotpBinding& binding : m_liveTotpBindings)
         scrubSecretString(binding.secretOrUri);
     m_liveTotpBindings.clear();
@@ -640,7 +646,6 @@ void ItemDetailDialog::rebuildContent()
         auto* labelWidget = new QLabel(detail.label, this);
         labelWidget->setObjectName("detailLabel");
 
-        const QString plainValue = detail.rawValue;
         const QString maskedText = detail.sensitive ? detail.maskedValue : detail.displayValue;
 
         auto* valueWidget = new QLabel(maskedText, this);
@@ -649,38 +654,52 @@ void ItemDetailDialog::rebuildContent()
         valueWidget->setMinimumWidth(0);
         valueWidget->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
         valueWidget->setTextInteractionFlags(Qt::TextSelectableByMouse);
-        if (!detail.sensitive && detail.displayValue != plainValue)
-            valueWidget->setToolTip(plainValue);
+        if (!detail.sensitive && detail.displayValue != detail.rawValue)
+            valueWidget->setToolTip(detail.rawValue);
 
         auto* actionsLayout = new QHBoxLayout;
         actionsLayout->setContentsMargins(0, 0, 0, 0);
         actionsLayout->setSpacing(6);
         actionsLayout->addStretch(1);
 
-        if (detail.sensitive && !plainValue.isEmpty()) {
+        qsizetype secretIndex = -1;
+        if ((detail.sensitive && !detail.rawValue.isEmpty())
+            || detail.copyAction == ItemDetailModel::CopyAction::CopyValue) {
+            QString ownedValue = detail.rawValue;
+            ownedValue.detach();
+            secretIndex = m_rowSecrets.size();
+            m_rowSecrets.push_back(std::move(ownedValue));
+        }
+
+        if (detail.sensitive && secretIndex >= 0) {
             auto* toggleButton = new QPushButton(uiText("보기", "Show"), this);
             toggleButton->setObjectName("detailSecondaryButton");
-            connect(toggleButton, &QPushButton::clicked, valueWidget, [valueWidget, toggleButton, plainValue, maskedText] {
-                const bool currentlyRevealed = toggleButton->property("peekpassRevealed").toBool();
-                const bool nextRevealed = !currentlyRevealed;
-                toggleButton->setProperty("peekpassRevealed", nextRevealed);
-                toggleButton->setText(nextRevealed ? uiText("숨기기", "Hide") : uiText("보기", "Show"));
-                valueWidget->setObjectName(nextRevealed ? "detailMonoValue" : "detailValue");
-                valueWidget->setText(nextRevealed ? plainValue : maskedText);
-                valueWidget->setToolTip(nextRevealed ? plainValue : QString());
-                valueWidget->style()->unpolish(valueWidget);
-                valueWidget->style()->polish(valueWidget);
-            });
+            connect(toggleButton, &QPushButton::clicked, valueWidget,
+                [this, valueWidget, toggleButton, secretIndex, maskedText] {
+                    if (secretIndex < 0 || secretIndex >= m_rowSecrets.size())
+                        return;
+                    const bool currentlyRevealed = toggleButton->property("peekpassRevealed").toBool();
+                    const bool nextRevealed = !currentlyRevealed;
+                    toggleButton->setProperty("peekpassRevealed", nextRevealed);
+                    toggleButton->setText(nextRevealed ? uiText("숨기기", "Hide") : uiText("보기", "Show"));
+                    valueWidget->setObjectName(nextRevealed ? "detailMonoValue" : "detailValue");
+                    const QString& plainValue = m_rowSecrets.at(secretIndex);
+                    valueWidget->setText(nextRevealed ? plainValue : maskedText);
+                    valueWidget->setToolTip(nextRevealed ? plainValue : QString());
+                    valueWidget->style()->unpolish(valueWidget);
+                    valueWidget->style()->polish(valueWidget);
+                });
             actionsLayout->addWidget(toggleButton);
         }
 
-        if (detail.copyAction == ItemDetailModel::CopyAction::CopyValue) {
+        if (detail.copyAction == ItemDetailModel::CopyAction::CopyValue && secretIndex >= 0) {
             const QString copyLabel = uiText("복사", "Copy");
-            const QString copyText = detail.rawValue;
             const bool copySensitive = detail.copySensitive;
             auto* copyButton = new QPushButton(copyLabel, this);
-            connect(copyButton, &QPushButton::clicked, copyButton, [this, copyButton, copyText, copySensitive] {
-                requestCopy(copyButton, {m_itemId, ItemAction::Field::RawText, copyText, copySensitive, false});
+            connect(copyButton, &QPushButton::clicked, copyButton, [this, copyButton, secretIndex, copySensitive] {
+                if (secretIndex < 0 || secretIndex >= m_rowSecrets.size())
+                    return;
+                requestCopy(copyButton, {m_itemId, ItemAction::Field::RawText, m_rowSecrets.at(secretIndex), copySensitive, false});
             });
             actionsLayout->addWidget(copyButton);
         }
@@ -714,19 +733,23 @@ void ItemDetailDialog::rebuildContent()
         valueRow->addStretch(1);
 
         const QString copyLabel = uiText("코드 복사", "Copy code");
-        const QString totpSecretOrUri = detail.rawValue;
+        QString totpSecretOrUri = detail.rawValue;
+        totpSecretOrUri.detach();
         const bool useItemFallback = detail.totpUseItemFallback;
+        const qsizetype bindingIndex = m_liveTotpBindings.size();
+        m_liveTotpBindings.push_back({std::move(totpSecretOrUri), useItemFallback, codeLabel, timerLabel});
+
         auto* copyButton = new QPushButton(copyLabel, this);
         connect(copyButton, &QPushButton::clicked, copyButton,
-            [this, copyButton, totpSecretOrUri, useItemFallback] {
-                requestCopy(copyButton, {m_itemId, ItemAction::Field::Totp, totpSecretOrUri, true, useItemFallback});
+            [this, copyButton, bindingIndex, useItemFallback] {
+                if (bindingIndex < 0 || bindingIndex >= m_liveTotpBindings.size())
+                    return;
+                requestCopy(copyButton, {m_itemId, ItemAction::Field::Totp, m_liveTotpBindings.at(bindingIndex).secretOrUri, true, useItemFallback});
             });
 
         form->addWidget(labelWidget, row, 0, Qt::AlignVCenter);
         form->addLayout(valueRow, row, 1, Qt::AlignVCenter);
         form->addWidget(copyButton, row, 2, Qt::AlignRight | Qt::AlignVCenter);
-
-        m_liveTotpBindings.push_back({totpSecretOrUri, useItemFallback, codeLabel, timerLabel});
     };
 
     const auto addWebsiteRow = [this](QGridLayout* form, int row, const ItemDetailModel::DetailRow& detail) {
