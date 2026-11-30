@@ -1167,6 +1167,7 @@ bool QuickWindow::supportsVaultLock() const
 void QuickWindow::prepareForShutdown()
 {
     m_debounce.stop();
+    m_actions.wipeClipboard();
     closeDetailWindows();
     hide();
 }

@@ -29,8 +29,15 @@ DesktopLifecycle::~DesktopLifecycle() = default;
 
 void DesktopLifecycle::attachSingleInstance(SingleInstance& instance)
 {
-    instance.setActivationHandler([this] { activate(ActivationSource::Ipc); });
-    instance.setQuitHandler([this] { requestShutdown(ShutdownTrigger::IpcQuit); });
+    QPointer<DesktopLifecycle> self(this);
+    instance.setActivationHandler([self] {
+        if (self)
+            self->activate(ActivationSource::Ipc);
+    });
+    instance.setQuitHandler([self] {
+        if (self)
+            self->requestShutdown(ShutdownTrigger::IpcQuit);
+    });
 }
 
 void DesktopLifecycle::attachTray(QSystemTrayIcon* tray, QAction* openAction, QAction* settingsAction, QAction* quitAction)

@@ -36,6 +36,11 @@ PrimaryCopyValue primaryCopyValue(const VaultItem& item)
 
 }
 
+void ItemAction::wipeClipboard()
+{
+    m_clipboard.wipe();
+}
+
 bool ItemAction::hasPrimaryValue(const VaultItem& item)
 {
     return !primaryCopyValue(item).text.isEmpty();

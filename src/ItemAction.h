@@ -28,6 +28,7 @@ public:
 
     explicit ItemAction(VaultSession& session, int expiryMs = 30000);
     void execute(Request request, Completion completion);
+    void wipeClipboard();
     static bool hasPrimaryValue(const VaultItem& item);
 
 private:
