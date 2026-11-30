@@ -1,6 +1,6 @@
 #pragma once
 
-#include "PasswordManager.h"
+#include "VaultTypes.h"
 
 #include <functional>
 
@@ -34,7 +34,7 @@ public:
     ~ItemDetailDialog() override;
 
     QString itemId() const;
-    void setDetails(const PasswordManager::ItemDetails& details);
+    void setDetails(const VaultItem& details);
     void setError(const QString& errorMessage);
     void applyThemeStyle();
 
@@ -62,7 +62,7 @@ private:
     QIcon m_itemIcon;
     CopyCallback m_copyCallback;
     TotpFallbackCallback m_totpFallback;
-    PasswordManager::ItemDetails m_details;
+    VaultItem m_details;
     bool m_hasDetails = false;
     QString m_errorMessage;
 

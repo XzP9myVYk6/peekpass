@@ -41,8 +41,6 @@ public:
         QString extraPassword;
     };
 
-    using ItemDetails = VaultItemDetails;
-
     PasswordManager();
     explicit PasswordManager(Type type);
     ~PasswordManager();
@@ -72,8 +70,7 @@ public:
     QString getPassword(const QString& itemId, QString* errorMessage = nullptr) const;
     QString getUsername(const QString& itemId, QString* errorMessage = nullptr) const;
     QString getTotp(const QString& itemId, QString* errorMessage = nullptr) const;
-    ItemDetails getItemDetails(const QString& itemId, QString* errorMessage = nullptr) const;
-    static ItemDetails detailsFromVaultItem(const VaultItem& item);
+    VaultItem getItem(const QString& itemId, QString* errorMessage = nullptr) const;
 
 private:
     void createSelectedBackend();
