@@ -3,6 +3,7 @@
 #include <QByteArray>
 #include <QMutex>
 #include <QProcessEnvironment>
+#include "CliRunner.h"
 #include "VaultTypes.h"
 
 class BwClient
@@ -56,32 +57,13 @@ public:
     static ItemDetails detailsFromVaultItem(const VaultItem& item);
 
 private:
-    struct CommandResult
-    {
-        bool started = false;
-        bool timedOut = false;
-        bool crashed = false;
-        int exitCode = -1;
-        QByteArray standardOutput;
-        QByteArray standardError;
-        QString errorString;
-
-        bool ok() const;
-    };
-
     static QString findBwProgram();
-    static QString describeCommandError(const QString& program,
-        const QStringList& arguments,
-        const CommandResult& result);
-    static QString describeCommandError(const QString& program,
-        const QString& displayCommand,
-        const CommandResult& result);
-    CommandResult run(const QStringList& arguments,
-        const QByteArray& standardInput = {},
+    CliCommandResult run(const QStringList& arguments,
         int timeoutMs = 15000,
-        const QProcessEnvironment& extraEnvironment = QProcessEnvironment()) const;
+        QProcessEnvironment extraEnvironment = {},
+        const QList<qsizetype>& secretArgumentIndexes = {}) const;
 
-    mutable QRecursiveMutex m_commandMutex;
+    CliRunner m_runner;
     mutable QMutex m_stateMutex;
     QString m_program;
     QString m_session;

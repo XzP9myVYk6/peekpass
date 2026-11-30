@@ -11,9 +11,7 @@
 #include <QJsonObject>
 #include <QJsonParseError>
 #include <QMutexLocker>
-#include <QProcess>
 #include <QProcessEnvironment>
-#include <QRegularExpression>
 
 #ifdef Q_OS_WIN
 #include <windows.h>
@@ -264,94 +262,11 @@ void deleteStoredSession()
 }
 #endif
 
-QString stripTerminalControls(const QString& value)
-{
-    QString output;
-    output.reserve(value.size());
-
-    for (qsizetype index = 0; index < value.size(); ++index) {
-        const QChar ch = value.at(index);
-
-        if (ch.unicode() == 0x1b && index + 1 < value.size() && value.at(index + 1) == QLatin1Char('[')) {
-            index += 2;
-            while (index < value.size()) {
-                const ushort code = value.at(index).unicode();
-                if (code >= 0x40 && code <= 0x7e)
-                    break;
-                ++index;
-            }
-            continue;
-        }
-
-        if (ch.unicode() == 0x9b) {
-            while (index < value.size()) {
-                const ushort code = value.at(index).unicode();
-                if (code >= 0x40 && code <= 0x7e)
-                    break;
-                ++index;
-            }
-            continue;
-        }
-
-        if ((ch.unicode() == 0xfffd || ch.unicode() == 0x25a1) && index + 1 < value.size()
-            && value.at(index + 1) == QLatin1Char('[')) {
-            ++index;
-            while (index < value.size()) {
-                const ushort code = value.at(index).unicode();
-                if (code >= 0x40 && code <= 0x7e)
-                    break;
-                ++index;
-            }
-            continue;
-        }
-
-        if (ch == QLatin1Char('\r')) {
-            output.append(QLatin1Char('\n'));
-            continue;
-        }
-
-        if (ch.unicode() < 0x20 && ch != QLatin1Char('\n') && ch != QLatin1Char('\t'))
-            continue;
-
-        output.append(ch);
-    }
-
-    return output;
-}
-
-QString readableCliText(const QByteArray& data)
-{
-    QString text = stripTerminalControls(QString::fromUtf8(data));
-    text.remove(QRegularExpression(
-        QStringLiteral("\\?\\s*Master password:\\s*\\[(?:input is hidden|hidden)\\]\\s*"),
-        QRegularExpression::CaseInsensitiveOption));
-    text.replace(QRegularExpression(QStringLiteral("[ \\t]+\\n")), QStringLiteral("\n"));
-    text.replace(QRegularExpression(QStringLiteral("\\n{3,}")), QStringLiteral("\n\n"));
-
-    QStringList cleanedLines;
-    const QStringList lines = text.split(QLatin1Char('\n'));
-    for (const QString& line : lines) {
-        const QString trimmed = line.trimmed();
-        if (trimmed.isEmpty())
-            continue;
-        if (!cleanedLines.isEmpty() && cleanedLines.constLast() == trimmed)
-            continue;
-        cleanedLines.push_back(trimmed);
-    }
-
-    return cleanedLines.join(QLatin1Char('\n')).trimmed();
-}
-
 QString uiText(const char* ko, const char* en)
 {
     return I18n::translate("BwClient", en, ko);
 }
 
-}
-
-bool BwClient::CommandResult::ok() const
-{
-    return started && !timedOut && !crashed && exitCode == 0;
 }
 
 BwClient::BwClient()
@@ -404,7 +319,7 @@ void BwClient::clearStoredSessionData()
 bool BwClient::isAvailable(QString* errorMessage) const
 {
     const QStringList arguments = {"--version"};
-    const CommandResult result = run(arguments, {}, 3000);
+    const CliCommandResult result = run(arguments, 3000);
 
     if (result.ok()) {
         setError(errorMessage, {});
@@ -415,24 +330,24 @@ bool BwClient::isAvailable(QString* errorMessage) const
         QString("%1\n\n%2")
             .arg(uiText("Bitwarden CLI를 찾지 못했거나 실행하지 못했습니다.",
                          "Bitwarden CLI was not found or could not run."),
-                describeCommandError(program(), arguments, result)));
+                result.errorMessage));
     return false;
 }
 
 BwClient::StatusInfo BwClient::statusInfo(QString* errorMessage)
 {
-    QMutexLocker<QRecursiveMutex> commandLocker(&m_commandMutex);
+    const auto commandLocker = m_runner.lock();
     StatusInfo info;
     const QStringList arguments = {"status"};
-    const CommandResult result = run(arguments, {}, 5000);
+    const CliCommandResult result = run(arguments, 5000);
 
     if (!result.ok()) {
-        setError(errorMessage, describeCommandError(program(), arguments, result));
+        setError(errorMessage, result.errorMessage);
         return info;
     }
 
     QJsonParseError parseError;
-    const QJsonDocument document = QJsonDocument::fromJson(result.standardOutput, &parseError);
+    const QJsonDocument document = QJsonDocument::fromJson(result.stdOut, &parseError);
 
     if (parseError.error != QJsonParseError::NoError || !document.isObject()) {
         setError(errorMessage, uiText("Bitwarden 상태를 해석하지 못했습니다: %1",
@@ -479,10 +394,10 @@ bool BwClient::configureServer(const QString& serverUrl, QString* errorMessage)
     }
 
     const QStringList arguments = {"config", "server", trimmedServerUrl};
-    const CommandResult result = run(arguments, {}, 10000);
+    const CliCommandResult result = run(arguments, 10000);
 
     if (!result.ok()) {
-        setError(errorMessage, describeCommandError(program(), arguments, result));
+        setError(errorMessage, result.errorMessage);
         return false;
     }
 
@@ -497,11 +412,12 @@ bool BwClient::loginWithCredentials(const QString& serverUrl,
     const QString& code,
     QString* errorMessage)
 {
-    QMutexLocker<QRecursiveMutex> commandLocker(&m_commandMutex);
+    const auto commandLocker = m_runner.lock();
 
     const QString trimmedEmail = email.trimmed();
     QString passwordCopy = password;
-    const QString trimmedCode = code.trimmed();
+    QString trimmedCode = code.trimmed();
+    trimmedCode.detach();
     const QString trimmedMethod = method.trimmed();
 
     if (trimmedEmail.isEmpty() || passwordCopy.isEmpty()) {
@@ -523,30 +439,32 @@ bool BwClient::loginWithCredentials(const QString& serverUrl,
         return false;
     }
 
-    QByteArray passwordInput = passwordCopy.toUtf8();
-    passwordCopy.fill(QChar('\0'));
-
+    passwordCopy.detach();
     QProcessEnvironment extraEnvironment;
-    extraEnvironment.insert("BW_PASSWORD", QString::fromUtf8(passwordInput));
+    extraEnvironment.insert("BW_PASSWORD", passwordCopy);
 
     QStringList arguments = {"login", trimmedEmail, "--passwordenv", "BW_PASSWORD", "--raw", "--nointeraction"};
-    QString displayCommand = QString("login %1 --passwordenv BW_PASSWORD --raw --nointeraction").arg(trimmedEmail);
 
     if (!trimmedCode.isEmpty()) {
         arguments << "--method" << trimmedMethod << "--code" << trimmedCode;
-        displayCommand += " --method " + trimmedMethod + " --code <code>";
     }
 
-    const CommandResult result = run(arguments, {}, 60000, extraEnvironment);
-    extraEnvironment.insert("BW_PASSWORD", QString());
-    passwordInput.fill('\0');
+    CliCommandResult result = run(arguments, 60000, extraEnvironment,
+        trimmedCode.isEmpty() ? QList<qsizetype>() : QList<qsizetype>{arguments.size() - 1});
+    arguments.clear();
+    trimmedCode.fill(QChar());
+    extraEnvironment.clear();
+    passwordCopy.fill(QChar());
 
+    result.stdErr.fill('\0');
     if (!result.ok()) {
-        setError(errorMessage, describeCommandError(program(), displayCommand, result));
+        result.stdOut.fill('\0');
+        setError(errorMessage, result.errorMessage);
         return false;
     }
 
-    const QString session = trimmedUtf8(result.standardOutput);
+    const QString session = trimmedUtf8(result.stdOut);
+    result.stdOut.fill('\0');
     if (session.isEmpty()) {
         setError(errorMessage, uiText("Bitwarden CLI가 세션 키를 반환하지 않았습니다.",
                                       "Bitwarden CLI did not return a session key."));
@@ -566,7 +484,7 @@ bool BwClient::loginWithCredentials(const QString& serverUrl,
 
 bool BwClient::unlockWithPassword(const QString& password, QString* errorMessage)
 {
-    QMutexLocker<QRecursiveMutex> commandLocker(&m_commandMutex);
+    const auto commandLocker = m_runner.lock();
 
     QString passwordCopy = password;
     if (passwordCopy.isEmpty()) {
@@ -574,23 +492,24 @@ bool BwClient::unlockWithPassword(const QString& password, QString* errorMessage
         return false;
     }
 
-    QByteArray passwordInput = passwordCopy.toUtf8();
-    passwordCopy.fill(QChar('\0'));
-
+    passwordCopy.detach();
     QProcessEnvironment extraEnvironment;
-    extraEnvironment.insert("BW_PASSWORD", QString::fromUtf8(passwordInput));
+    extraEnvironment.insert("BW_PASSWORD", passwordCopy);
 
     const QStringList arguments = {"unlock", "--passwordenv", "BW_PASSWORD", "--raw", "--nointeraction"};
-    const CommandResult result = run(arguments, {}, 30000, extraEnvironment);
-    extraEnvironment.insert("BW_PASSWORD", QString());
-    passwordInput.fill('\0');
+    CliCommandResult result = run(arguments, 30000, extraEnvironment);
+    extraEnvironment.clear();
+    passwordCopy.fill(QChar());
 
+    result.stdErr.fill('\0');
     if (!result.ok()) {
-        setError(errorMessage, describeCommandError(program(), arguments, result));
+        result.stdOut.fill('\0');
+        setError(errorMessage, result.errorMessage);
         return false;
     }
 
-    const QString session = trimmedUtf8(result.standardOutput);
+    const QString session = trimmedUtf8(result.stdOut);
+    result.stdOut.fill('\0');
     if (session.isEmpty()) {
         setError(errorMessage, uiText("Bitwarden CLI가 세션 키를 반환하지 않았습니다.",
                                       "Bitwarden CLI did not return a session key."));
@@ -610,7 +529,7 @@ bool BwClient::unlockWithPassword(const QString& password, QString* errorMessage
 
 bool BwClient::lock(QString* errorMessage)
 {
-    QMutexLocker<QRecursiveMutex> commandLocker(&m_commandMutex);
+    const auto commandLocker = m_runner.lock();
 
     if (!hasSession()) {
         setError(errorMessage, {});
@@ -618,7 +537,7 @@ bool BwClient::lock(QString* errorMessage)
     }
 
     const QStringList arguments = {"lock"};
-    const CommandResult result = run(arguments);
+    const CliCommandResult result = run(arguments);
     {
         QMutexLocker<QMutex> stateLocker(&m_stateMutex);
         m_session.fill(QChar('\0'));
@@ -633,7 +552,7 @@ bool BwClient::lock(QString* errorMessage)
             return true;
         }
 
-        setError(errorMessage, describeCommandError(program(), arguments, result));
+        setError(errorMessage, result.errorMessage);
         return false;
     }
 
@@ -643,10 +562,10 @@ bool BwClient::lock(QString* errorMessage)
 
 bool BwClient::logout(QString* errorMessage)
 {
-    QMutexLocker<QRecursiveMutex> commandLocker(&m_commandMutex);
+    const auto commandLocker = m_runner.lock();
 
     const QStringList arguments = {"logout", "--nointeraction"};
-    const CommandResult result = run(arguments);
+    const CliCommandResult result = run(arguments);
     {
         QMutexLocker<QMutex> stateLocker(&m_stateMutex);
         m_session.fill(QChar('\0'));
@@ -655,7 +574,7 @@ bool BwClient::logout(QString* errorMessage)
     deleteStoredSession();
 
     if (!result.ok()) {
-        setError(errorMessage, describeCommandError(program(), arguments, result));
+        setError(errorMessage, result.errorMessage);
         return false;
     }
 
@@ -666,10 +585,10 @@ bool BwClient::logout(QString* errorMessage)
 bool BwClient::sync(QString* errorMessage) const
 {
     const QStringList arguments = {"sync"};
-    const CommandResult result = run(arguments, {}, 30000);
+    const CliCommandResult result = run(arguments, 30000);
 
     if (!result.ok()) {
-        setError(errorMessage, describeCommandError(program(), arguments, result));
+        setError(errorMessage, result.errorMessage);
         return false;
     }
 
@@ -682,15 +601,15 @@ QVector<VaultItem> BwClient::listItems(QString* errorMessage) const
     QVector<VaultItem> items;
 
     const QStringList arguments = {"list", "items"};
-    const CommandResult result = run(arguments, {}, 20000);
+    const CliCommandResult result = run(arguments, 20000);
 
     if (!result.ok()) {
-        setError(errorMessage, describeCommandError(program(), arguments, result));
+        setError(errorMessage, result.errorMessage);
         return items;
     }
 
     QJsonParseError parseError;
-    const QJsonDocument document = QJsonDocument::fromJson(result.standardOutput, &parseError);
+    const QJsonDocument document = QJsonDocument::fromJson(result.stdOut, &parseError);
 
     if (parseError.error != QJsonParseError::NoError || !document.isArray()) {
         setError(errorMessage, uiText("Bitwarden 검색 결과를 해석하지 못했습니다: %1",
@@ -713,15 +632,15 @@ QVector<VaultItem> BwClient::listItems(QString* errorMessage) const
 QString BwClient::getPassword(const QString& itemId, QString* errorMessage) const
 {
     const QStringList arguments = {"get", "password", itemId};
-    const CommandResult result = run(arguments);
+    const CliCommandResult result = run(arguments, 15000, {}, {2});
 
     if (!result.ok()) {
-        setError(errorMessage, describeCommandError(program(), arguments, result));
+        setError(errorMessage, result.errorMessage);
         return {};
     }
 
     setError(errorMessage, {});
-    QString password = QString::fromUtf8(result.standardOutput);
+    QString password = QString::fromUtf8(result.stdOut);
     while (password.endsWith(QLatin1Char('\n')) || password.endsWith(QLatin1Char('\r')))
         password.chop(1);
     return password;
@@ -730,15 +649,15 @@ QString BwClient::getPassword(const QString& itemId, QString* errorMessage) cons
 QString BwClient::getUsername(const QString& itemId, QString* errorMessage) const
 {
     const QStringList arguments = {"get", "item", itemId};
-    const CommandResult result = run(arguments);
+    const CliCommandResult result = run(arguments, 15000, {}, {2});
 
     if (!result.ok()) {
-        setError(errorMessage, describeCommandError(program(), arguments, result));
+        setError(errorMessage, result.errorMessage);
         return {};
     }
 
     QJsonParseError parseError;
-    const QJsonDocument document = QJsonDocument::fromJson(result.standardOutput, &parseError);
+    const QJsonDocument document = QJsonDocument::fromJson(result.stdOut, &parseError);
 
     if (parseError.error != QJsonParseError::NoError || !document.isObject()) {
         setError(errorMessage, uiText("Bitwarden 항목을 해석하지 못했습니다: %1",
@@ -756,30 +675,30 @@ QString BwClient::getUsername(const QString& itemId, QString* errorMessage) cons
 QString BwClient::getTotp(const QString& itemId, QString* errorMessage) const
 {
     const QStringList arguments = {"get", "totp", itemId};
-    const CommandResult result = run(arguments);
+    const CliCommandResult result = run(arguments, 15000, {}, {2});
 
     if (!result.ok()) {
-        setError(errorMessage, describeCommandError(program(), arguments, result));
+        setError(errorMessage, result.errorMessage);
         return {};
     }
 
     setError(errorMessage, {});
-    return trimmedUtf8(result.standardOutput);
+    return trimmedUtf8(result.stdOut);
 }
 
 BwClient::ItemDetails BwClient::getItemDetails(const QString& itemId, QString* errorMessage) const
 {
     ItemDetails details;
     const QStringList arguments = {"get", "item", itemId};
-    const CommandResult result = run(arguments, {}, 15000);
+    const CliCommandResult result = run(arguments, 15000, {}, {2});
 
     if (!result.ok()) {
-        setError(errorMessage, describeCommandError(program(), arguments, result));
+        setError(errorMessage, result.errorMessage);
         return details;
     }
 
     QJsonParseError parseError;
-    const QJsonDocument document = QJsonDocument::fromJson(result.standardOutput, &parseError);
+    const QJsonDocument document = QJsonDocument::fromJson(result.stdOut, &parseError);
 
     if (parseError.error != QJsonParseError::NoError || !document.isObject()) {
         setError(errorMessage, uiText("Bitwarden 항목을 해석하지 못했습니다: %1",
@@ -837,106 +756,20 @@ QString BwClient::findBwProgram()
     return "bw";
 }
 
-QString BwClient::describeCommandError(const QString& program,
-    const QStringList& arguments,
-    const CommandResult& result)
-{
-    return describeCommandError(program, arguments.join(' '), result);
-}
-
-QString BwClient::describeCommandError(const QString& program,
-    const QString& displayCommand,
-    const CommandResult& result)
-{
-    const QString command = displayCommand.isEmpty() ? program : program + " " + displayCommand;
-
-    if (!result.started)
-        return uiText("%1을(를) 시작하지 못했습니다: %2",
-                      "Could not start %1: %2")
-            .arg(command, result.errorString);
-
-    if (result.timedOut)
-        return uiText("%1 실행 시간이 초과되었습니다.",
-                      "Timed out while running %1")
-            .arg(command);
-
-    if (result.crashed)
-        return uiText("%1이(가) 비정상 종료되었습니다.",
-                      "%1 crashed.")
-            .arg(command);
-
-    const QString stderrText = readableCliText(result.standardError);
-    if (!stderrText.isEmpty())
-        return stderrText;
-
-    const QString stdoutText = readableCliText(result.standardOutput);
-    if (!stdoutText.isEmpty())
-        return stdoutText;
-
-    return uiText("%1이(가) 종료 코드 %2로 실패했습니다.",
-                  "%1 failed with exit code %2.")
-        .arg(command)
-        .arg(result.exitCode);
-}
-
-BwClient::CommandResult BwClient::run(const QStringList& arguments,
-    const QByteArray& standardInput,
+CliCommandResult BwClient::run(const QStringList& arguments,
     int timeoutMs,
-    const QProcessEnvironment& extraEnvironment) const
+    QProcessEnvironment extraEnvironment,
+    const QList<qsizetype>& secretArgumentIndexes) const
 {
-    QMutexLocker<QRecursiveMutex> commandLocker(&m_commandMutex);
-
-    CommandResult result;
-    QProcess process;
-
+    const auto commandLocker = m_runner.lock();
     QString programSnapshot;
-    QString sessionSnapshot;
     {
         QMutexLocker<QMutex> stateLocker(&m_stateMutex);
         programSnapshot = m_program;
-        sessionSnapshot = m_session;
+        if (!m_session.isEmpty())
+            extraEnvironment.insert(QStringLiteral("BW_SESSION"), m_session);
     }
 
-    QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
-    environment.remove("BW_SESSION");
-    if (!sessionSnapshot.isEmpty())
-        environment.insert("BW_SESSION", sessionSnapshot);
-
-    for (const QString& name : extraEnvironment.keys())
-        environment.insert(name, extraEnvironment.value(name));
-
-    process.setProcessEnvironment(environment);
-    process.setProgram(programSnapshot);
-    process.setArguments(arguments);
-
-    process.start();
-
-    if (!process.waitForStarted(3000)) {
-        result.errorString = process.errorString();
-        if (process.state() != QProcess::NotRunning) {
-            process.kill();
-            process.waitForFinished(1000);
-        }
-        return result;
-    }
-
-    result.started = true;
-
-    if (!standardInput.isEmpty())
-        process.write(standardInput);
-    process.closeWriteChannel();
-
-    if (!process.waitForFinished(timeoutMs)) {
-        result.timedOut = true;
-        process.kill();
-        process.waitForFinished(1000);
-    }
-
-    result.crashed = process.exitStatus() == QProcess::CrashExit;
-    result.exitCode = process.exitCode();
-    result.standardOutput = process.readAllStandardOutput();
-    result.standardError = process.readAllStandardError();
-    result.errorString = process.errorString();
-
-    return result;
+    return m_runner.run({programSnapshot, arguments, secretArgumentIndexes, {},
+        extraEnvironment, timeoutMs, {}});
 }

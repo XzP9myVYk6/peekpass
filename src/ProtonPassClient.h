@@ -1,5 +1,6 @@
 #pragma once
 
+#include "CliRunner.h"
 #include "VaultTypes.h"
 
 #include <QByteArray>
@@ -53,30 +54,14 @@ public:
     static bool splitItemKey(const QString& key, QString* shareId, QString* itemId);
 
 private:
-    struct CommandResult
-    {
-        bool started = false;
-        bool timedOut = false;
-        bool crashed = false;
-        int exitCode = -1;
-        QByteArray standardOutput;
-        QByteArray standardError;
-        QString errorString;
-
-        bool ok() const;
-    };
-
     static QString findProgram();
     static VaultItem vaultItemFromObject(const QJsonObject& object, const QString& fallbackShareId);
     static ItemDetails detailsFromObject(const QJsonObject& object, const QString& fallbackShareId);
-    static QString describeCommandError(const QString& program,
-        const QStringList& arguments,
-        const CommandResult& result);
-    CommandResult run(const QStringList& arguments,
+    CliCommandResult run(const QStringList& arguments,
         int timeoutMs = 30000,
-        const QProcessEnvironment& extraEnvironment = QProcessEnvironment()) const;
+        const QList<qsizetype>& secretArgumentIndexes = {}) const;
 
-    mutable QRecursiveMutex m_commandMutex;
+    CliRunner m_runner;
     mutable QMutex m_stateMutex;
     QString m_program;
     bool m_sessionActive = false;

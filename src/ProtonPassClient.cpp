@@ -12,15 +12,10 @@
 #include <QJsonObject>
 #include <QJsonParseError>
 #include <QMutexLocker>
-#include <QProcess>
 #include <QStandardPaths>
 #include <QtGlobal>
 
 #include <utility>
-
-#ifdef Q_OS_WIN
-#include <windows.h>
-#endif
 
 namespace
 {
@@ -260,21 +255,6 @@ void appendProviderSections(const QJsonObject& item,
         target->push_back(std::move(metadataSection));
 }
 
-QProcessEnvironment cleanLoginEnvironment()
-{
-    auto environment = QProcessEnvironment::systemEnvironment();
-    for (const QString& key : environment.keys()) {
-        if (key.startsWith(QStringLiteral("PROTON_PASS_"), Qt::CaseInsensitive)
-            && (key.contains(QStringLiteral("PASSWORD"), Qt::CaseInsensitive)
-                || key.contains(QStringLiteral("TOTP"), Qt::CaseInsensitive)
-                || key.contains(QStringLiteral("PERSONAL_ACCESS_TOKEN"), Qt::CaseInsensitive))) {
-            environment.remove(key);
-        }
-    }
-    environment.insert(QStringLiteral("NO_COLOR"), QStringLiteral("1"));
-    return environment;
-}
-
 QString objectField(const QJsonObject& object, const QString& name)
 {
     return valueAsText(object.value(name));
@@ -448,11 +428,6 @@ VaultItem itemFromPayload(const QJsonObject& source, const QString& fallbackShar
 }
 }
 
-bool ProtonPassClient::CommandResult::ok() const
-{
-    return started && !timedOut && !crashed && exitCode == 0;
-}
-
 ProtonPassClient::ProtonPassClient()
 {
     reloadSettings();
@@ -485,7 +460,7 @@ void ProtonPassClient::clearSession()
 
 bool ProtonPassClient::isAvailable(QString* errorMessage) const
 {
-    const CommandResult result = run({QStringLiteral("--version")}, 5000);
+    const CliCommandResult result = run({QStringLiteral("--version")}, 5000);
     if (result.ok()) {
         setError(errorMessage, {});
         return true;
@@ -499,12 +474,12 @@ bool ProtonPassClient::isAvailable(QString* errorMessage) const
 
 ProtonPassClient::StatusInfo ProtonPassClient::statusInfo(QString* errorMessage)
 {
-    QMutexLocker<QRecursiveMutex> commandLocker(&m_commandMutex);
+    const auto commandLocker = m_runner.lock();
     StatusInfo info;
-    const CommandResult result = run({QStringLiteral("info"), QStringLiteral("--output"), QStringLiteral("json")}, 15000);
+    const CliCommandResult result = run({QStringLiteral("info"), QStringLiteral("--output"), QStringLiteral("json")}, 15000);
     if (!result.ok()) {
-        const QString diagnostic = (trimmedUtf8(result.standardOutput) + QLatin1Char('\n')
-                                       + trimmedUtf8(result.standardError) + QLatin1Char('\n') + result.errorString)
+        const QString diagnostic = (trimmedUtf8(result.stdOut) + QLatin1Char('\n')
+                                       + trimmedUtf8(result.stdErr) + QLatin1Char('\n') + result.errorString)
                                        .toLower();
         if (diagnostic.contains(QStringLiteral("session is locked"))
             || diagnostic.contains(QStringLiteral("session locked"))
@@ -527,12 +502,12 @@ ProtonPassClient::StatusInfo ProtonPassClient::statusInfo(QString* errorMessage)
             return info;
         }
 
-        setError(errorMessage, describeCommandError(program(), {QStringLiteral("info")}, result));
+        setError(errorMessage, result.errorMessage);
         return info;
     }
 
     QJsonParseError parseError;
-    const QJsonDocument document = QJsonDocument::fromJson(result.standardOutput, &parseError);
+    const QJsonDocument document = QJsonDocument::fromJson(result.stdOut, &parseError);
     if (parseError.error != QJsonParseError::NoError || !document.isObject()) {
         setError(errorMessage,
             uiText("Could not parse Proton Pass CLI status: %1",
@@ -560,25 +535,18 @@ bool ProtonPassClient::startLogin(QString* errorMessage) const
             "Proton Pass CLI를 찾지 못했습니다. 설정에서 실행 파일 위치를 지정하세요."));
         return false;
     }
-    QProcess process;
-    process.setProgram(executable);
-    process.setArguments({QStringLiteral("login")});
-    process.setProcessEnvironment(cleanLoginEnvironment());
 #ifdef Q_OS_WIN
-    // The user completes browser authentication and any extra-password prompt.
-    process.setCreateProcessArgumentsModifier([](QProcess::CreateProcessArguments* arguments) {
-        arguments->flags &= ~DWORD(DETACHED_PROCESS | CREATE_NO_WINDOW);
-        arguments->flags |= CREATE_NEW_CONSOLE;
-        arguments->startupInfo->dwFlags &= ~DWORD(STARTF_USESTDHANDLES);
-    });
+    CliCommandRequest request;
+    request.program = executable;
+    request.arguments = {QStringLiteral("login")};
+    const auto result = m_runner.startDetachedConsole(request);
+    setError(errorMessage, result.errorMessage);
+    return result.ok();
 #else
     setError(errorMessage, uiText("Run pass-cli login in a terminal, then check the connection here.",
         "터미널에서 pass-cli login을 실행한 뒤 여기서 연결 확인을 누르세요."));
     return false;
 #endif
-    const bool started = process.startDetached();
-    setError(errorMessage, started ? QString() : process.errorString());
-    return started;
 }
 
 bool ProtonPassClient::lock(QString* errorMessage)
@@ -590,11 +558,11 @@ bool ProtonPassClient::lock(QString* errorMessage)
 
 bool ProtonPassClient::logout(QString* errorMessage)
 {
-    QMutexLocker<QRecursiveMutex> commandLocker(&m_commandMutex);
-    const CommandResult result = run({QStringLiteral("logout")});
+    const auto commandLocker = m_runner.lock();
+    const CliCommandResult result = run({QStringLiteral("logout")});
     clearSession();
     if (!result.ok()) {
-        setError(errorMessage, describeCommandError(program(), {QStringLiteral("logout")}, result));
+        setError(errorMessage, result.errorMessage);
         return false;
     }
 
@@ -612,15 +580,14 @@ bool ProtonPassClient::sync(QString* errorMessage) const
 QVector<VaultItem> ProtonPassClient::listItems(QString* errorMessage) const
 {
     QVector<VaultItem> items;
-    const CommandResult vaultResult = run({QStringLiteral("vault"), QStringLiteral("list"), QStringLiteral("--output"), QStringLiteral("json")});
+    const CliCommandResult vaultResult = run({QStringLiteral("vault"), QStringLiteral("list"), QStringLiteral("--output"), QStringLiteral("json")});
     if (!vaultResult.ok()) {
-        setError(errorMessage,
-            describeCommandError(program(), {QStringLiteral("vault"), QStringLiteral("list")}, vaultResult));
+        setError(errorMessage, vaultResult.errorMessage);
         return items;
     }
 
     QJsonParseError parseError;
-    const QJsonDocument vaultDocument = QJsonDocument::fromJson(vaultResult.standardOutput, &parseError);
+    const QJsonDocument vaultDocument = QJsonDocument::fromJson(vaultResult.stdOut, &parseError);
     if (parseError.error != QJsonParseError::NoError || !vaultDocument.isObject()) {
         setError(errorMessage,
             uiText("Could not parse Proton Pass vault list: %1",
@@ -634,21 +601,20 @@ QVector<VaultItem> ProtonPassClient::listItems(QString* errorMessage) const
         if (shareId.isEmpty())
             continue;
 
-        const CommandResult itemResult = run({QStringLiteral("item"),
+        const CliCommandResult itemResult = run({QStringLiteral("item"),
             QStringLiteral("list"),
             QStringLiteral("--share-id"),
             shareId,
             QStringLiteral("--show-secrets"),
             QStringLiteral("--output"),
             QStringLiteral("json")},
-            30000);
+            30000, {3});
         if (!itemResult.ok()) {
-            setError(errorMessage,
-                describeCommandError(program(), {QStringLiteral("item"), QStringLiteral("list"), QStringLiteral("--share-id"), shareId}, itemResult));
+            setError(errorMessage, itemResult.errorMessage);
             return {};
         }
 
-        const QJsonDocument itemDocument = QJsonDocument::fromJson(itemResult.standardOutput, &parseError);
+        const QJsonDocument itemDocument = QJsonDocument::fromJson(itemResult.stdOut, &parseError);
         if (parseError.error != QJsonParseError::NoError || !itemDocument.isObject()) {
             setError(errorMessage,
                 uiText("Could not parse Proton Pass item list: %1",
@@ -687,22 +653,21 @@ QString ProtonPassClient::getTotp(const QString& itemId, QString* errorMessage) 
         return {};
     }
 
-    const CommandResult result = run({QStringLiteral("item"),
+    const CliCommandResult result = run({QStringLiteral("item"),
         QStringLiteral("totp"),
         QStringLiteral("--share-id"),
         shareId,
         QStringLiteral("--item-id"),
         rawItemId,
         QStringLiteral("--output"),
-        QStringLiteral("json")});
+        QStringLiteral("json")}, 30000, {3, 5});
     if (!result.ok()) {
-        setError(errorMessage,
-            describeCommandError(program(), {QStringLiteral("item"), QStringLiteral("totp"), QStringLiteral("--item-id"), rawItemId}, result));
+        setError(errorMessage, result.errorMessage);
         return {};
     }
 
     QJsonParseError parseError;
-    const QJsonDocument document = QJsonDocument::fromJson(result.standardOutput, &parseError);
+    const QJsonDocument document = QJsonDocument::fromJson(result.stdOut, &parseError);
     if (parseError.error != QJsonParseError::NoError || !document.isObject() || document.object().isEmpty()) {
         setError(errorMessage,
             uiText("Could not parse the Proton Pass OTP code.", "Proton Pass OTP 코드를 해석하지 못했습니다."));
@@ -747,22 +712,21 @@ ProtonPassClient::ItemDetails ProtonPassClient::getItemDetails(const QString& it
         return details;
     }
 
-    const CommandResult result = run({QStringLiteral("item"),
+    const CliCommandResult result = run({QStringLiteral("item"),
         QStringLiteral("view"),
         QStringLiteral("--share-id"),
         shareId,
         QStringLiteral("--item-id"),
         rawItemId,
         QStringLiteral("--output"),
-        QStringLiteral("json")});
+        QStringLiteral("json")}, 30000, {3, 5});
     if (!result.ok()) {
-        setError(errorMessage,
-            describeCommandError(program(), {QStringLiteral("item"), QStringLiteral("view"), QStringLiteral("--item-id"), rawItemId}, result));
+        setError(errorMessage, result.errorMessage);
         return details;
     }
 
     QJsonParseError parseError;
-    const QJsonDocument document = QJsonDocument::fromJson(result.standardOutput, &parseError);
+    const QJsonDocument document = QJsonDocument::fromJson(result.stdOut, &parseError);
     if (parseError.error != QJsonParseError::NoError || !document.isObject()) {
         setError(errorMessage,
             uiText("Could not parse Proton Pass item: %1", "Proton Pass 항목을 해석하지 못했습니다: %1")
@@ -851,73 +815,9 @@ ProtonPassClient::ItemDetails ProtonPassClient::detailsFromObject(const QJsonObj
     return details;
 }
 
-QString ProtonPassClient::describeCommandError(const QString& program,
-    const QStringList& arguments,
-    const CommandResult& result)
-{
-    const QString command = program + QLatin1Char(' ') + arguments.join(QLatin1Char(' '));
-    if (!result.started) {
-        return !result.errorString.isEmpty()
-            ? result.errorString
-            : uiText("Could not start %1.", "%1을(를) 시작하지 못했습니다.").arg(command);
-    }
-    if (result.timedOut)
-        return uiText("Timed out while running %1.", "%1 실행 시간이 초과되었습니다.").arg(command);
-    if (result.crashed)
-        return uiText("%1 crashed.", "%1 실행이 비정상 종료되었습니다.").arg(command);
-    const QString standardError = trimmedUtf8(result.standardError);
-    if (!standardError.isEmpty())
-        return standardError;
-    const QString standardOutput = trimmedUtf8(result.standardOutput);
-    if (!standardOutput.isEmpty())
-        return standardOutput;
-    return uiText("%1 failed with exit code %2.", "%1 실행에 실패했습니다. 종료 코드: %2")
-        .arg(command)
-        .arg(result.exitCode);
-}
-
-ProtonPassClient::CommandResult ProtonPassClient::run(const QStringList& arguments,
+CliCommandResult ProtonPassClient::run(const QStringList& arguments,
     int timeoutMs,
-    const QProcessEnvironment& extraEnvironment) const
+    const QList<qsizetype>& secretArgumentIndexes) const
 {
-    QMutexLocker<QRecursiveMutex> commandLocker(&m_commandMutex);
-    const QString programSnapshot = program();
-
-    QProcess process;
-    process.setProgram(programSnapshot);
-    process.setArguments(arguments);
-    process.setProcessChannelMode(QProcess::SeparateChannels);
-
-    QProcessEnvironment environment = cleanLoginEnvironment();
-    for (const QString& key : extraEnvironment.keys())
-        environment.insert(key, extraEnvironment.value(key));
-    environment.insert(QStringLiteral("NO_COLOR"), QStringLiteral("1"));
-    process.setProcessEnvironment(environment);
-    process.start();
-
-    CommandResult result;
-    result.started = process.waitForStarted(3000);
-    if (!result.started) {
-        result.errorString = process.errorString();
-        if (process.state() != QProcess::NotRunning) {
-            process.kill();
-            process.waitForFinished(1000);
-        }
-        return result;
-    }
-
-    process.closeWriteChannel();
-
-    if (!process.waitForFinished(timeoutMs)) {
-        result.timedOut = true;
-        process.kill();
-        process.waitForFinished(1000);
-    }
-
-    result.crashed = process.exitStatus() == QProcess::CrashExit;
-    result.exitCode = process.exitCode();
-    result.standardOutput = process.readAllStandardOutput();
-    result.standardError = process.readAllStandardError();
-    result.errorString = process.errorString();
-    return result;
+    return m_runner.run({program(), arguments, secretArgumentIndexes, {}, {}, timeoutMs, {}});
 }

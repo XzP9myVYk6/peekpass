@@ -22,6 +22,8 @@ add_library(peekpass_core STATIC
     src/AppSettings.h
     src/BwClient.cpp
     src/BwClient.h
+    src/CliRunner.cpp
+    src/CliRunner.h
     src/PasswordManager.cpp
     src/PasswordManager.h
     src/ProtonPassClient.cpp
@@ -131,6 +133,18 @@ if(BUILD_TESTING)
     add_executable(peekpass_ui_tests tests/QuickWindowTests.cpp)
     target_link_libraries(peekpass_ui_tests PRIVATE peekpass_core)
 
+    add_executable(peekpass_fake_bw_cli tests/FakeBwCli.cpp)
+    target_link_libraries(peekpass_fake_bw_cli PRIVATE Qt6::Core)
+
+    add_executable(peekpass_cli_runner_tests tests/CliRunnerTests.cpp)
+    target_link_libraries(peekpass_cli_runner_tests PRIVATE peekpass_core)
+    add_executable(peekpass_bw_tests tests/BwClientTests.cpp)
+    target_link_libraries(peekpass_bw_tests PRIVATE peekpass_core)
+
+    add_test(NAME cli_runner COMMAND peekpass_cli_runner_tests "$<TARGET_FILE:peekpass_fake_bw_cli>")
+    add_test(NAME bw_client COMMAND peekpass_bw_tests "$<TARGET_FILE:peekpass_fake_bw_cli>")
+    set_tests_properties(cli_runner bw_client PROPERTIES TIMEOUT 30)
+
     if(MSVC)
         target_compile_options(peekpass_fake_pass_cli PRIVATE /utf-8)
         target_compile_options(peekpass_proton_tests PRIVATE /utf-8)
@@ -150,7 +164,7 @@ if(BUILD_TESTING)
     if(WIN32)
         cmake_path(GET CMAKE_CXX_COMPILER PARENT_PATH PEEKPASS_COMPILER_DIR)
         cmake_path(NATIVE_PATH PEEKPASS_COMPILER_DIR NORMALIZE PEEKPASS_COMPILER_NATIVE_DIR)
-        set_property(TEST proton_pass_client quick_window APPEND PROPERTY
+        set_property(TEST proton_pass_client quick_window cli_runner bw_client APPEND PROPERTY
             ENVIRONMENT_MODIFICATION
                 "PATH=path_list_prepend:$<SHELL_PATH:$<TARGET_FILE_DIR:Qt6::Core>>"
                 "PATH=path_list_prepend:${PEEKPASS_COMPILER_NATIVE_DIR}"
