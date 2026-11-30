@@ -13,6 +13,7 @@
 #include <QTemporaryDir>
 #include <QThread>
 #include <QWidget>
+#include <QtConcurrent>
 
 #include <memory>
 
@@ -111,8 +112,12 @@ void testActivationRouting()
     const auto hotkeyActivate = h.lifecycle->hotkeyActivationHandler();
 
     // Normal routing: every source shows quick access while the window is hidden.
-    SingleInstance second(runtime.path());
-    check(second.start() == SingleInstance::Result::ActivatedExisting, "Second instance did not activate the first.");
+    auto secondFuture = QtConcurrent::run([dir = runtime.path()] {
+        SingleInstance second(dir);
+        return second.start();
+    });
+    spinUntil([&] { return secondFuture.isFinished(); }, "Second instance timed out.");
+    check(secondFuture.result() == SingleInstance::Result::ActivatedExisting, "Second instance did not activate the first.");
     spinUntil([&] { return h.showQuick == 1; }, "IPC activation did not show quick access.");
     emit tray.activated(QSystemTrayIcon::Trigger);
     check(h.showQuick == 2, "Tray click did not show quick access.");
@@ -139,8 +144,12 @@ void testActivationRouting()
     const int before = h.showQuick;
     for (Source source : {Source::Ipc, Source::Tray, Source::Hotkey})
         check(h.lifecycle->activate(source) == Activation::RaisedModal, "Modal was not raised.");
-    SingleInstance third(runtime.path());
-    check(third.start() == SingleInstance::Result::ActivatedExisting, "Third instance did not activate the first.");
+    auto thirdFuture = QtConcurrent::run([dir = runtime.path()] {
+        SingleInstance third(dir);
+        return third.start();
+    });
+    spinUntil([&] { return thirdFuture.isFinished(); }, "Third instance timed out.");
+    check(thirdFuture.result() == SingleInstance::Result::ActivatedExisting, "Third instance did not activate the first.");
     emit tray.activated(QSystemTrayIcon::DoubleClick);
     hotkeyActivate();
     settings.trigger();
@@ -258,9 +267,17 @@ void testShutdownTriggers()
         SingleInstance primary(runtime.path());
         check(primary.start() == SingleInstance::Result::Primary, "IPC primary did not start.");
         h.lifecycle->attachSingleInstance(primary);
-        SingleInstance installer(runtime.path());
-        expectShutdownOnce(h, [&] { check(installer.requestQuit(0), "IPC quit was not sent."); },
-            [&] { installer.requestQuit(0); }, "IPC quit shutdown was not ordered once.");
+        const auto sendQuit = [dir = runtime.path()](bool requireSent) {
+            auto quitFuture = QtConcurrent::run([dir] {
+                SingleInstance installer(dir);
+                return installer.requestQuit(0);
+            });
+            spinUntil([&] { return quitFuture.isFinished(); }, "IPC quit request timed out.");
+            if (requireSent)
+                check(quitFuture.result(), "IPC quit was not sent.");
+        };
+        expectShutdownOnce(h, [&] { sendQuit(true); }, [&] { sendQuit(false); },
+            "IPC quit shutdown was not ordered once.");
     }
     {
         // commitDataRequest carries a QSessionManager that cannot be built in tests; the
