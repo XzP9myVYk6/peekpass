@@ -99,7 +99,7 @@ QString uiText(const char* ko, const char* en)
     return I18n::translate("BwClient", en, ko);
 }
 
-QString describeError(const CliCommandResult& result, const QStringList& secrets)
+QString describeError(const CliCommandResult& result, const QStringList& secrets, bool suppressStdoutInErrors)
 {
     const QString& command = result.displayCommand;
     if (!result.started)
@@ -113,9 +113,11 @@ QString describeError(const CliCommandResult& result, const QStringList& secrets
     const QString stderrText = readableCliText(diagnosticText(QString::fromUtf8(result.stdErr), secrets));
     if (!stderrText.isEmpty())
         return stderrText;
-    const QString stdoutText = readableCliText(diagnosticText(QString::fromUtf8(result.stdOut), secrets));
-    if (!stdoutText.isEmpty())
-        return stdoutText;
+    if (!suppressStdoutInErrors) {
+        const QString stdoutText = readableCliText(diagnosticText(QString::fromUtf8(result.stdOut), secrets));
+        if (!stdoutText.isEmpty())
+            return stdoutText;
+    }
 
     return uiText("%1이(가) 종료 코드 %2로 실패했습니다.", "%1 failed with exit code %2.")
         .arg(command)
@@ -149,7 +151,7 @@ void finishResult(const CliCommandRequest& request, const QProcess& process, Cli
     result.displayCommand = diagnosticText(display, secrets);
     if (!result.ok()) {
         result.errorString = diagnosticText(process.errorString(), secrets);
-        result.errorMessage = describeError(result, secrets);
+        result.errorMessage = describeError(result, secrets, request.suppressStdoutInErrors);
     }
 
     // Qt owns its internal process buffers. Clear the decoded stdin copy we own.

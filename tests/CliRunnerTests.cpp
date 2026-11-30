@@ -78,6 +78,14 @@ int main(int argc, char* argv[])
     const auto stdoutResult = runner.run(request);
     check(stdoutResult.errorMessage == "Fallback error", "Stdout fallback retained terminal noise");
 
+    request.suppressStdoutInErrors = true;
+    const auto suppressedStdoutResult = runner.run(request);
+    check(!suppressedStdoutResult.ok()
+            && !suppressedStdoutResult.errorMessage.contains("Fallback error")
+            && suppressedStdoutResult.errorMessage.contains("exit code"),
+        "Suppressed stdout error leaked stdout payload");
+    request.suppressStdoutInErrors = false;
+
     request.arguments = {"probe-timeout"};
     request.timeoutMs = 50;
     const auto timedOut = runner.run(request);

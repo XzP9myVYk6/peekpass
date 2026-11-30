@@ -14,6 +14,7 @@ struct CliCommandRequest
     QProcessEnvironment extraEnvironment;
     int timeoutMs = 15000;
     QString workingDirectory;
+    bool suppressStdoutInErrors = false;
 };
 
 struct CliCommandResult

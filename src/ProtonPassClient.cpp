@@ -747,9 +747,18 @@ QString ProtonPassClient::getTotp(const QString& itemId, QString* errorMessage) 
         return valueAsText(codes.value(codeNames.at(preferred)));
     }
 
+    // Consistent with cached item parsing: when no field has a preferred TOTP name,
+    // return the first non-empty code rather than failing quick copy.
+    for (auto it = codes.constBegin(); it != codes.constEnd(); ++it) {
+        const QString code = valueAsText(it.value());
+        if (!code.isEmpty()) {
+            setError(errorMessage, {});
+            return code;
+        }
+    }
+
     setError(errorMessage,
-        uiText("This item has multiple OTP fields. Open Details and copy the required code.",
-               "이 항목에는 OTP 필드가 여러 개 있습니다. 상세보기에서 필요한 코드를 복사하세요."));
+        uiText("Could not parse the Proton Pass OTP code.", "Proton Pass OTP 코드를 해석하지 못했습니다."));
     return {};
 
 }
@@ -849,5 +858,7 @@ CliCommandResult ProtonPassClient::run(const QStringList& arguments,
     int timeoutMs,
     const QList<qsizetype>& secretArgumentIndexes) const
 {
-    return m_runner.run({program(), arguments, secretArgumentIndexes, {}, {}, timeoutMs, {}});
+    const bool outputsSecrets = !arguments.isEmpty()
+        && arguments.constFirst() == QStringLiteral("item");
+    return m_runner.run({program(), arguments, secretArgumentIndexes, {}, {}, timeoutMs, {}, outputsSecrets});
 }

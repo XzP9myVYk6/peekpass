@@ -191,12 +191,14 @@ QString readStoredSessionForTarget(const wchar_t* targetName)
     QByteArray data(reinterpret_cast<const char*>(credential->CredentialBlob),
         static_cast<int>(credential->CredentialBlobSize));
     CredFree(credential);
-    return QString::fromUtf8(data).trimmed();
+    const QString session = QString::fromUtf8(data).trimmed();
+    data.fill('\0');
+    return session;
 }
 
 bool writeStoredSessionForTarget(const wchar_t* targetName, const QString& session)
 {
-    const QByteArray data = session.toUtf8();
+    QByteArray data = session.toUtf8();
     if (data.isEmpty())
         return false;
 
@@ -204,10 +206,12 @@ bool writeStoredSessionForTarget(const wchar_t* targetName, const QString& sessi
     credential.Type = CRED_TYPE_GENERIC;
     credential.TargetName = const_cast<LPWSTR>(targetName);
     credential.CredentialBlobSize = static_cast<DWORD>(data.size());
-    credential.CredentialBlob = reinterpret_cast<LPBYTE>(const_cast<char*>(data.constData()));
+    credential.CredentialBlob = reinterpret_cast<LPBYTE>(data.data());
     credential.Persist = CRED_PERSIST_LOCAL_MACHINE;
     credential.UserName = const_cast<LPWSTR>(L"peekpass");
-    return CredWriteW(&credential, 0);
+    const bool written = CredWriteW(&credential, 0);
+    data.fill('\0');
+    return written;
 }
 
 void deleteStoredSessionForTarget(const wchar_t* targetName)
@@ -765,6 +769,12 @@ CliCommandResult BwClient::run(const QStringList& arguments,
             extraEnvironment.insert(QStringLiteral("BW_SESSION"), m_session);
     }
 
+    const bool outputsSecrets = !arguments.isEmpty()
+        && (arguments.constFirst() == QStringLiteral("login")
+            || arguments.constFirst() == QStringLiteral("unlock")
+            || arguments.constFirst() == QStringLiteral("get")
+            || arguments.constFirst() == QStringLiteral("list"));
+
     return m_runner.run({programSnapshot, arguments, secretArgumentIndexes, {},
-        extraEnvironment, timeoutMs, {}});
+        extraEnvironment, timeoutMs, {}, outputsSecrets});
 }
