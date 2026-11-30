@@ -80,7 +80,7 @@ int main(int argc, char* argv[])
         check(shareId == QStringLiteral("share-1") && itemId == QStringLiteral("item-1"),
             QStringLiteral("Composite item key contents were incorrect."));
 
-        const VaultItemDetails details = client.getItemDetails(item.id, &error);
+        const VaultItem details = client.getItem(item.id, &error);
         check(error.isEmpty(), QStringLiteral("Item details returned an error: %1").arg(error));
         check(details.name == item.name && details.password == item.password,
             QStringLiteral("Item details did not preserve login fields."));

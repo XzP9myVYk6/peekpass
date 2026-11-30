@@ -208,7 +208,7 @@ public:
                 window.m_list->item(0)->icon(),
                 {},
                 {});
-            detailDark.setDetails(PasswordManager::detailsFromVaultItem(sampleItem));
+            detailDark.setDetails(sampleItem);
             snapshot(detailDark, QStringLiteral("detail-dark"));
             detailDark.hide();
         }
@@ -267,7 +267,7 @@ public:
                 window.m_list->item(0)->icon(),
                 {},
                 {});
-            detailLightKo.setDetails(PasswordManager::detailsFromVaultItem(sampleItem));
+            detailLightKo.setDetails(sampleItem);
             snapshot(detailLightKo, QStringLiteral("detail-light-ko"));
             detailLightKo.hide();
         }

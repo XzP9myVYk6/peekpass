@@ -28,8 +28,6 @@ public:
         QString userEmail;
     };
 
-    using ItemDetails = VaultItemDetails;
-
     ProtonPassClient();
 
     bool hasSession() const;
@@ -48,15 +46,22 @@ public:
     QString getPassword(const QString& itemId, QString* errorMessage = nullptr) const;
     QString getUsername(const QString& itemId, QString* errorMessage = nullptr) const;
     QString getTotp(const QString& itemId, QString* errorMessage = nullptr) const;
-    ItemDetails getItemDetails(const QString& itemId, QString* errorMessage = nullptr) const;
+    VaultItem getItem(const QString& itemId, QString* errorMessage = nullptr) const;
 
     static QString makeItemKey(const QString& shareId, const QString& itemId);
     static bool splitItemKey(const QString& key, QString* shareId, QString* itemId);
 
+    // Pure parser for one `pass-cli` item JSON object (list entry or `item view` document).
+    // Always sets providerId to "protonpass".
+    static VaultItem parseItem(const QJsonObject& object, const QString& fallbackShareId);
+
+    // Shared OTP selection rule used by both cached parsing and `item totp`:
+    // a candidate named "TOTP" (case-insensitive) wins, then "totp_uri", "OTP", "Authenticator".
+    // Returns -1 when no candidate name is preferred.
+    static int preferredTotpIndex(const QStringList& candidateNames);
+
 private:
     static QString findProgram();
-    static VaultItem vaultItemFromObject(const QJsonObject& object, const QString& fallbackShareId);
-    static ItemDetails detailsFromObject(const QJsonObject& object, const QString& fallbackShareId);
     CliCommandResult run(const QStringList& arguments,
         int timeoutMs = 30000,
         const QList<qsizetype>& secretArgumentIndexes = {}) const;

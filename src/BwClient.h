@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QByteArray>
+#include <QJsonObject>
 #include <QMutex>
 #include <QProcessEnvironment>
 #include "CliRunner.h"
@@ -23,8 +24,6 @@ public:
         QString userEmail;
         QString serverUrl;
     };
-
-    using ItemDetails = VaultItemDetails;
 
     BwClient();
 
@@ -53,8 +52,10 @@ public:
     QString getPassword(const QString& itemId, QString* errorMessage = nullptr) const;
     QString getUsername(const QString& itemId, QString* errorMessage = nullptr) const;
     QString getTotp(const QString& itemId, QString* errorMessage = nullptr) const;
-    ItemDetails getItemDetails(const QString& itemId, QString* errorMessage = nullptr) const;
-    static ItemDetails detailsFromVaultItem(const VaultItem& item);
+    VaultItem getItem(const QString& itemId, QString* errorMessage = nullptr) const;
+
+    // Pure parser for one `bw` item JSON object; always sets providerId to "bitwarden".
+    static VaultItem parseItem(const QJsonObject& object);
 
 private:
     static QString findBwProgram();

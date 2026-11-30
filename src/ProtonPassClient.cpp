@@ -294,21 +294,6 @@ QString itemTypeName(const QString& variant)
     return variant;
 }
 
-int itemTypeCode(const QString& variant)
-{
-    if (variant.compare(QStringLiteral("Login"), Qt::CaseInsensitive) == 0)
-        return 1;
-    if (variant.compare(QStringLiteral("Note"), Qt::CaseInsensitive) == 0)
-        return 2;
-    if (variant.compare(QStringLiteral("CreditCard"), Qt::CaseInsensitive) == 0)
-        return 3;
-    if (variant.compare(QStringLiteral("Identity"), Qt::CaseInsensitive) == 0)
-        return 4;
-    if (variant.compare(QStringLiteral("SshKey"), Qt::CaseInsensitive) == 0)
-        return 5;
-    return 0;
-}
-
 void appendCustomFields(const QJsonArray& fields, QVector<VaultCustomField>* target)
 {
     for (const QJsonValue& fieldValue : fields) {
@@ -331,6 +316,55 @@ void appendCustomFields(const QJsonArray& fields, QVector<VaultCustomField>* tar
     }
 }
 
+int preferredTotpCandidate(const QStringList& names)
+{
+    static const QStringList preferredNames = {
+        QStringLiteral("TOTP"),
+        QStringLiteral("totp_uri"),
+        QStringLiteral("OTP"),
+        QStringLiteral("Authenticator")
+    };
+    for (const QString& preferredName : preferredNames) {
+        for (int index = 0; index < names.size(); ++index) {
+            if (names.at(index).trimmed().compare(preferredName, Qt::CaseInsensitive) == 0)
+                return index;
+        }
+    }
+    return -1;
+}
+
+// Picks the cached TOTP with the same rule `item totp` uses, so cached and CLI codes agree:
+// preferred name first, otherwise the first non-empty TOTP URI/secret (login URI before extra fields).
+QString preferredItemTotp(const QString& loginTotpUri, const QJsonArray& extraFields)
+{
+    QStringList names;
+    QStringList values;
+    if (!loginTotpUri.trimmed().isEmpty()) {
+        names.push_back(QStringLiteral("totp_uri"));
+        values.push_back(loginTotpUri);
+    }
+    for (const QJsonValue& fieldValue : extraFields) {
+        const QJsonObject field = fieldValue.toObject();
+        const QJsonObject content = field.value(QStringLiteral("content")).toObject();
+        QString value;
+        for (auto it = content.constBegin(); it != content.constEnd(); ++it) {
+            if (it.key().compare(QStringLiteral("Totp"), Qt::CaseInsensitive) == 0) {
+                value = valueAsText(it.value());
+                break;
+            }
+        }
+        if (value.trimmed().isEmpty())
+            continue;
+        names.push_back(objectField(field, QStringLiteral("name")));
+        values.push_back(value);
+    }
+
+    if (values.isEmpty())
+        return {};
+    const int preferred = preferredTotpCandidate(names);
+    return values.at(preferred >= 0 ? preferred : 0);
+}
+
 VaultItem itemFromPayload(const QJsonObject& source, const QString& fallbackShareId)
 {
     const QJsonObject item = source.contains(QStringLiteral("item"))
@@ -350,7 +384,7 @@ VaultItem itemFromPayload(const QJsonObject& source, const QString& fallbackShar
     result.id = rawItemId.isEmpty() ? QString() : ProtonPassClient::makeItemKey(shareId, rawItemId);
     result.name = objectField(itemData, QStringLiteral("title"));
     result.type = itemTypeName(variant);
-    result.typeCode = itemTypeCode(variant);
+    result.kind = itemKindFromProtonVariant(variant);
     result.folderId = objectField(item, QStringLiteral("folder_id"));
     result.creationDate = objectField(item, QStringLiteral("create_time"));
     result.revisionDate = objectField(item, QStringLiteral("modify_time"));
@@ -358,6 +392,13 @@ VaultItem itemFromPayload(const QJsonObject& source, const QString& fallbackShar
     if (!state.isEmpty() && state.compare(QStringLiteral("Active"), Qt::CaseInsensitive) != 0)
         result.deletedDate = state;
     result.notes = objectField(itemData, QStringLiteral("note"));
+    for (const QString& key : {QStringLiteral("collection_ids"), QStringLiteral("collectionIds")}) {
+        for (const QJsonValue& collection : item.value(key).toArray()) {
+            const QString collectionId = valueAsText(collection);
+            if (!collectionId.isEmpty() && !result.collectionIds.contains(collectionId))
+                result.collectionIds.push_back(collectionId);
+        }
+    }
 
     if (variant.compare(QStringLiteral("Login"), Qt::CaseInsensitive) == 0) {
         result.username = objectField(payload, QStringLiteral("username"));
@@ -417,11 +458,7 @@ VaultItem itemFromPayload(const QJsonObject& source, const QString& fallbackShar
     }
 
     const QJsonArray extraFields = itemData.value(QStringLiteral("extra_fields")).toArray();
-    for (const QJsonValue& fieldValue : extraFields) {
-        const QJsonObject content = fieldValue.toObject().value(QStringLiteral("content")).toObject();
-        if (result.totp.isEmpty())
-            result.totp = valueAsText(content.value(QStringLiteral("Totp")));
-    }
+    result.totp = preferredItemTotp(result.totp, extraFields);
     appendCustomFields(extraFields, &result.customFields);
     appendProviderSections(item, itemData, payload, result.type, &result.providerSections);
     return result;
@@ -624,7 +661,7 @@ QVector<VaultItem> ProtonPassClient::listItems(QString* errorMessage) const
         }
 
         for (const QJsonValue& itemValue : itemDocument.object().value(QStringLiteral("items")).toArray()) {
-            VaultItem item = vaultItemFromObject(itemValue.toObject(), shareId);
+            VaultItem item = parseItem(itemValue.toObject(), shareId);
             if (!item.id.isEmpty() && item.deletedDate.isEmpty())
                 items.push_back(std::move(item));
         }
@@ -636,12 +673,12 @@ QVector<VaultItem> ProtonPassClient::listItems(QString* errorMessage) const
 
 QString ProtonPassClient::getPassword(const QString& itemId, QString* errorMessage) const
 {
-    return getItemDetails(itemId, errorMessage).password;
+    return getItem(itemId, errorMessage).password;
 }
 
 QString ProtonPassClient::getUsername(const QString& itemId, QString* errorMessage) const
 {
-    return getItemDetails(itemId, errorMessage).username;
+    return getItem(itemId, errorMessage).username;
 }
 
 QString ProtonPassClient::getTotp(const QString& itemId, QString* errorMessage) const
@@ -680,19 +717,11 @@ QString ProtonPassClient::getTotp(const QString& itemId, QString* errorMessage) 
         return valueAsText(codes.constBegin().value());
     }
 
-    const QStringList preferredNames = {
-        QStringLiteral("TOTP"),
-        QStringLiteral("totp_uri"),
-        QStringLiteral("OTP"),
-        QStringLiteral("Authenticator")
-    };
-    for (const QString& preferredName : preferredNames) {
-        for (auto it = codes.constBegin(); it != codes.constEnd(); ++it) {
-            if (it.key().compare(preferredName, Qt::CaseInsensitive) == 0) {
-                setError(errorMessage, {});
-                return valueAsText(it.value());
-            }
-        }
+    const QStringList codeNames = codes.keys();
+    const int preferred = preferredTotpCandidate(codeNames);
+    if (preferred >= 0) {
+        setError(errorMessage, {});
+        return valueAsText(codes.value(codeNames.at(preferred)));
     }
 
     setError(errorMessage,
@@ -702,9 +731,9 @@ QString ProtonPassClient::getTotp(const QString& itemId, QString* errorMessage) 
 
 }
 
-ProtonPassClient::ItemDetails ProtonPassClient::getItemDetails(const QString& itemId, QString* errorMessage) const
+VaultItem ProtonPassClient::getItem(const QString& itemId, QString* errorMessage) const
 {
-    ItemDetails details;
+    VaultItem details;
     QString shareId;
     QString rawItemId;
     if (!splitItemKey(itemId, &shareId, &rawItemId)) {
@@ -734,7 +763,7 @@ ProtonPassClient::ItemDetails ProtonPassClient::getItemDetails(const QString& it
         return details;
     }
 
-    details = detailsFromObject(document.object(), shareId);
+    details = parseItem(document.object(), shareId);
     setError(errorMessage, {});
     return details;
 }
@@ -783,36 +812,14 @@ bool ProtonPassClient::splitItemKey(const QString& key, QString* shareId, QStrin
     return true;
 }
 
-VaultItem ProtonPassClient::vaultItemFromObject(const QJsonObject& object, const QString& fallbackShareId)
+VaultItem ProtonPassClient::parseItem(const QJsonObject& object, const QString& fallbackShareId)
 {
     return itemFromPayload(object, fallbackShareId);
 }
 
-ProtonPassClient::ItemDetails ProtonPassClient::detailsFromObject(const QJsonObject& object, const QString& fallbackShareId)
+int ProtonPassClient::preferredTotpIndex(const QStringList& candidateNames)
 {
-    const VaultItem item = itemFromPayload(object, fallbackShareId);
-    ItemDetails details;
-    details.providerId = item.providerId;
-    details.id = item.id;
-    details.name = item.name;
-    details.typeCode = item.typeCode;
-    details.type = item.type;
-    details.username = item.username;
-    details.password = item.password;
-    details.totp = item.totp;
-    details.card = item.card;
-    details.identity = item.identity;
-    details.sshKey = item.sshKey;
-    details.customFields = item.customFields;
-    details.notes = item.notes;
-    details.folderId = item.folderId;
-    details.organizationId = item.organizationId;
-    details.revisionDate = item.revisionDate;
-    details.creationDate = item.creationDate;
-    details.deletedDate = item.deletedDate;
-    details.uris = item.uris;
-    details.providerSections = item.providerSections;
-    return details;
+    return preferredTotpCandidate(candidateNames);
 }
 
 CliCommandResult ProtonPassClient::run(const QStringList& arguments,

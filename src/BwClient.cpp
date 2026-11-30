@@ -159,8 +159,10 @@ VaultItem vaultItemFromObject(const QJsonObject& object)
     VaultItem item;
     item.id = object.value("id").toString();
     item.name = object.value("name").toString();
-    item.typeCode = object.value("type").toInt();
-    item.type = itemTypeName(item.typeCode);
+    item.providerId = QStringLiteral("bitwarden");
+    const int bitwardenType = object.value("type").toInt();
+    item.kind = itemKindFromBitwardenType(bitwardenType);
+    item.type = itemTypeName(bitwardenType);
     item.username = login.value("username").toString();
     item.password = login.value("password").toString();
     item.totp = login.value("totp").toString();
@@ -686,9 +688,9 @@ QString BwClient::getTotp(const QString& itemId, QString* errorMessage) const
     return trimmedUtf8(result.stdOut);
 }
 
-BwClient::ItemDetails BwClient::getItemDetails(const QString& itemId, QString* errorMessage) const
+VaultItem BwClient::getItem(const QString& itemId, QString* errorMessage) const
 {
-    ItemDetails details;
+    VaultItem details;
     const QStringList arguments = {"get", "item", itemId};
     const CliCommandResult result = run(arguments, 15000, {}, {2});
 
@@ -707,35 +709,15 @@ BwClient::ItemDetails BwClient::getItemDetails(const QString& itemId, QString* e
         return details;
     }
 
-    details = detailsFromVaultItem(vaultItemFromObject(document.object()));
+    details = parseItem(document.object());
 
     setError(errorMessage, {});
     return details;
 }
 
-BwClient::ItemDetails BwClient::detailsFromVaultItem(const VaultItem& item)
+VaultItem BwClient::parseItem(const QJsonObject& object)
 {
-    ItemDetails details;
-    details.id = item.id;
-    details.name = item.name;
-    details.typeCode = item.typeCode;
-    details.type = item.type;
-    details.username = item.username;
-    details.password = item.password;
-    details.totp = item.totp;
-    details.card = item.card;
-    details.identity = item.identity;
-    details.sshKey = item.sshKey;
-    details.customFields = item.customFields;
-    details.notes = item.notes;
-    details.folderId = item.folderId;
-    details.organizationId = item.organizationId;
-    details.collectionIds = item.collectionIds.join(QStringLiteral(", "));
-    details.revisionDate = item.revisionDate;
-    details.creationDate = item.creationDate;
-    details.deletedDate = item.deletedDate;
-    details.uris = item.uris;
-    return details;
+    return vaultItemFromObject(object);
 }
 
 QString BwClient::findBwProgram()

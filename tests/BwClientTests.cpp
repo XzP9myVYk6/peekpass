@@ -94,8 +94,9 @@ int main(int argc, char* argv[])
     const auto items = client.listItems(&error);
     check(items.size() == 1 && items.constFirst().id == id && error.isEmpty(),
         "List did not return just the active item", error);
-    const auto details = client.getItemDetails(id, &error);
-    check(details.id == id && details.name == "Fixture Login" && details.username == "fixture-user"
+    const auto details = client.getItem(id, &error);
+    check(details.id == id && details.providerId == "bitwarden" && details.kind == ItemKind::Login
+            && details.name == "Fixture Login" && details.username == "fixture-user"
             && details.password == "fixture-password" && error.isEmpty(), "Item details were wrong", error);
     check(client.getTotp(id, &error) == "123456" && error.isEmpty(), "TOTP was wrong", error);
     check(client.sync(&error) && error.isEmpty(), "Sync failed", error);

@@ -216,38 +216,11 @@ QString PasswordManager::getTotp(const QString& itemId, QString* errorMessage) c
     return m_type == Type::ProtonPass ? m_protonPass->getTotp(itemId, errorMessage) : m_bitwarden->getTotp(itemId, errorMessage);
 }
 
-PasswordManager::ItemDetails PasswordManager::getItemDetails(const QString& itemId, QString* errorMessage) const
+VaultItem PasswordManager::getItem(const QString& itemId, QString* errorMessage) const
 {
     return m_type == Type::ProtonPass
-        ? m_protonPass->getItemDetails(itemId, errorMessage)
-        : m_bitwarden->getItemDetails(itemId, errorMessage);
-}
-
-PasswordManager::ItemDetails PasswordManager::detailsFromVaultItem(const VaultItem& item)
-{
-    ItemDetails details;
-    details.providerId = item.providerId;
-    details.id = item.id;
-    details.name = item.name;
-    details.typeCode = item.typeCode;
-    details.type = item.type;
-    details.username = item.username;
-    details.password = item.password;
-    details.totp = item.totp;
-    details.card = item.card;
-    details.identity = item.identity;
-    details.sshKey = item.sshKey;
-    details.customFields = item.customFields;
-    details.notes = item.notes;
-    details.folderId = item.folderId;
-    details.organizationId = item.organizationId;
-    details.collectionIds = item.collectionIds.join(QStringLiteral(", "));
-    details.revisionDate = item.revisionDate;
-    details.creationDate = item.creationDate;
-    details.deletedDate = item.deletedDate;
-    details.uris = item.uris;
-    details.providerSections = item.providerSections;
-    return details;
+        ? m_protonPass->getItem(itemId, errorMessage)
+        : m_bitwarden->getItem(itemId, errorMessage);
 }
 
 void PasswordManager::createSelectedBackend()

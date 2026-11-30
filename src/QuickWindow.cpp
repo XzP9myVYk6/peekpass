@@ -524,13 +524,13 @@ QIcon makeResultIcon(const VaultItem& item)
 
     const QRectF box(2.0, 2.0, 18.0, 18.0);
     QColor background("#315b9f");
-    if (item.typeCode == 2)
+    if (item.kind == ItemKind::SecureNote)
         background = QColor("#6b6075");
-    else if (item.typeCode == 3)
+    else if (item.kind == ItemKind::Card)
         background = QColor("#3d7d73");
-    else if (item.typeCode == 4)
+    else if (item.kind == ItemKind::Identity)
         background = QColor("#5f6f8b");
-    else if (item.typeCode == 5)
+    else if (item.kind == ItemKind::SshKey)
         background = QColor("#8a5b3a");
 
     painter.setPen(Qt::NoPen);
@@ -541,17 +541,17 @@ QIcon makeResultIcon(const VaultItem& item)
     painter.setPen(pen);
     painter.setBrush(Qt::NoBrush);
 
-    if (item.typeCode == 2) {
+    if (item.kind == ItemKind::SecureNote) {
         painter.drawRoundedRect(QRectF(7, 5.5, 8, 11), 1.5, 1.5);
         painter.drawLine(QPointF(9, 9), QPointF(13, 9));
         painter.drawLine(QPointF(9, 12), QPointF(13, 12));
-    } else if (item.typeCode == 3) {
+    } else if (item.kind == ItemKind::Card) {
         painter.drawRoundedRect(QRectF(5.5, 7, 11, 8), 1.5, 1.5);
         painter.drawLine(QPointF(5.8, 10), QPointF(16.2, 10));
-    } else if (item.typeCode == 4) {
+    } else if (item.kind == ItemKind::Identity) {
         painter.drawEllipse(QRectF(8, 5, 6, 6));
         painter.drawArc(QRectF(5.5, 10, 11, 8), 25 * 16, 130 * 16);
-    } else if (item.typeCode == 5) {
+    } else if (item.kind == ItemKind::SshKey) {
         painter.drawEllipse(QRectF(5.5, 7, 5, 5));
         painter.drawLine(QPointF(10.5, 9.5), QPointF(16.5, 9.5));
         painter.drawLine(QPointF(14.5, 9.5), QPointF(14.5, 12));
@@ -618,17 +618,17 @@ PrimaryCopyValue primaryCopyValue(const VaultItem& item)
     if (!item.username.isEmpty())
         return {item.username, false};
 
-    if (item.typeCode == 2 && !item.notes.isEmpty())
+    if (item.kind == ItemKind::SecureNote && !item.notes.isEmpty())
         return {item.notes, true};
-    if (item.typeCode == 3 && !item.card.number.isEmpty())
+    if (item.kind == ItemKind::Card && !item.card.number.isEmpty())
         return {item.card.number, true};
-    if (item.typeCode == 4) {
+    if (item.kind == ItemKind::Identity) {
         if (!item.identity.username.isEmpty())
             return {item.identity.username, false};
         if (!item.identity.email.isEmpty())
             return {item.identity.email, false};
     }
-    if (item.typeCode == 5 && !item.sshKey.publicKey.isEmpty())
+    if (item.kind == ItemKind::SshKey && !item.sshKey.publicKey.isEmpty())
         return {item.sshKey.publicKey, false};
 
     return {};
@@ -3426,9 +3426,7 @@ void QuickWindow::showItemDetails(QListWidgetItem* item)
     const quint64 generation = m_vaultGeneration;
     const VaultItem* cachedItem = cachedItemById(itemId);
     const bool hasCachedDetails = cachedItem != nullptr;
-    const PasswordManager::ItemDetails cachedDetails = hasCachedDetails
-        ? PasswordManager::detailsFromVaultItem(*cachedItem)
-        : PasswordManager::ItemDetails();
+    const VaultItem cachedDetails = hasCachedDetails ? *cachedItem : VaultItem();
     const QIcon itemIcon = !item->icon().isNull()
         ? item->icon()
         : (cachedItem ? makeResultIcon(*cachedItem) : QIcon());
@@ -3436,7 +3434,7 @@ void QuickWindow::showItemDetails(QListWidgetItem* item)
     struct DetailsResult
     {
         quint64 generation = 0;
-        PasswordManager::ItemDetails details;
+        VaultItem details;
         QString errorMessage;
     };
 
@@ -3482,7 +3480,7 @@ void QuickWindow::showItemDetails(QListWidgetItem* item)
             return result;
         }
 
-        result.details = manager->getItemDetails(itemId, &result.errorMessage);
+        result.details = manager->getItem(itemId, &result.errorMessage);
         return result;
     }));
 

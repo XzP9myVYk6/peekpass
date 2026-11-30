@@ -5,6 +5,67 @@
 #include <QStringList>
 #include <QVector>
 
+#include <initializer_list>
+
+// Semantic category of a Vault Item, independent of any provider wire code.
+enum class ItemKind
+{
+    Unknown,
+    Login,
+    SecureNote,
+    Card,
+    Identity,
+    SshKey,
+    Alias,
+    Wifi,
+    Custom
+};
+
+// Bitwarden CLI item "type": 1 login, 2 secure note, 3 card, 4 identity, 5 SSH key.
+inline ItemKind itemKindFromBitwardenType(int type)
+{
+    switch (type) {
+    case 1:
+        return ItemKind::Login;
+    case 2:
+        return ItemKind::SecureNote;
+    case 3:
+        return ItemKind::Card;
+    case 4:
+        return ItemKind::Identity;
+    case 5:
+        return ItemKind::SshKey;
+    default:
+        return ItemKind::Unknown;
+    }
+}
+
+// Proton Pass content variant ("Login", "Note", "CreditCard", "SshKey", ...).
+// Accepts both CamelCase variants and snake_case spellings ("credit_card", "ssh_key").
+inline ItemKind itemKindFromProtonVariant(const QString& variant)
+{
+    QString key = variant.trimmed().toLower();
+    key.remove(QLatin1Char('_'));
+    key.remove(QLatin1Char('-'));
+    if (key == QLatin1String("login"))
+        return ItemKind::Login;
+    if (key == QLatin1String("note") || key == QLatin1String("securenote"))
+        return ItemKind::SecureNote;
+    if (key == QLatin1String("creditcard") || key == QLatin1String("card"))
+        return ItemKind::Card;
+    if (key == QLatin1String("identity"))
+        return ItemKind::Identity;
+    if (key == QLatin1String("sshkey"))
+        return ItemKind::SshKey;
+    if (key == QLatin1String("alias"))
+        return ItemKind::Alias;
+    if (key == QLatin1String("wifi"))
+        return ItemKind::Wifi;
+    if (key == QLatin1String("custom"))
+        return ItemKind::Custom;
+    return ItemKind::Unknown;
+}
+
 inline void scrubSecretString(QString& value)
 {
     if (!value.isEmpty()) {
@@ -56,15 +117,10 @@ struct VaultIdentityData
 
     void scrub()
     {
-        scrubSecretString(socialSecurityNumber);
-        scrubSecretString(passportNumber);
-        scrubSecretString(licenseNumber);
-        scrubSecretString(email);
-        scrubSecretString(phone);
-        scrubSecretString(username);
-        scrubSecretString(address1);
-        scrubSecretString(address2);
-        scrubSecretString(address3);
+        for (QString* value : {&title, &firstName, &middleName, &lastName, &company, &email, &phone, &username,
+                 &address1, &address2, &address3, &city, &state, &postalCode, &country,
+                 &socialSecurityNumber, &passportNumber, &licenseNumber})
+            scrubSecretString(*value);
     }
 };
 
@@ -86,6 +142,7 @@ struct VaultCustomField
 {
     QString name;
     QString value;
+    // Bitwarden field type: 0 text, 1 hidden, 2 boolean, 3 linked. Proton hidden fields map to 1.
     int typeCode = 0;
 
     void scrub()
@@ -124,12 +181,15 @@ struct VaultDetailSection
     }
 };
 
+// Canonical Vault Item shared by every provider, the cache, search, and the detail view.
 struct VaultItem
 {
-    QString providerId = QStringLiteral("bitwarden");
+    // Set explicitly by the provider parser ("bitwarden" / "protonpass"); never defaulted.
+    QString providerId;
     QString id;
     QString name;
-    int typeCode = 0;
+    ItemKind kind = ItemKind::Unknown;
+    // Localized display label for the kind, as reported by the provider.
     QString type;
     QString username;
     QString password;
@@ -142,48 +202,6 @@ struct VaultItem
     QString folderId;
     QString organizationId;
     QStringList collectionIds;
-    QString revisionDate;
-    QString creationDate;
-    QString deletedDate;
-    QStringList uris;
-    QVector<VaultDetailSection> providerSections;
-
-    void scrub()
-    {
-        scrubSecretString(username);
-        scrubSecretString(password);
-        scrubSecretString(totp);
-        scrubSecretString(notes);
-        card.scrub();
-        identity.scrub();
-        sshKey.scrub();
-        for (VaultCustomField& field : customFields)
-            field.scrub();
-        customFields.clear();
-        for (VaultDetailSection& section : providerSections)
-            section.scrub();
-        providerSections.clear();
-    }
-};
-
-struct VaultItemDetails
-{
-    QString providerId = QStringLiteral("bitwarden");
-    QString id;
-    QString name;
-    int typeCode = 0;
-    QString type;
-    QString username;
-    QString password;
-    QString totp;
-    VaultCardData card;
-    VaultIdentityData identity;
-    VaultSshKeyData sshKey;
-    QVector<VaultCustomField> customFields;
-    QString notes;
-    QString folderId;
-    QString organizationId;
-    QString collectionIds;
     QString revisionDate;
     QString creationDate;
     QString deletedDate;
