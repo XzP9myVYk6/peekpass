@@ -410,15 +410,13 @@ QString linkedSingleWebsiteMarkup(const QString& uri)
 ItemDetailDialog::ItemDetailDialog(const QString& itemId,
     const QString& fallbackTitle,
     const QIcon& itemIcon,
-    CopyCallback copyCallback,
-    TotpFallbackCallback totpFallback,
+    ItemAction* actions,
     QWidget* parent)
     : QDialog(parent)
     , m_itemId(itemId)
     , m_fallbackTitle(fallbackTitle)
     , m_itemIcon(itemIcon)
-    , m_copyCallback(std::move(copyCallback))
-    , m_totpFallback(std::move(totpFallback))
+    , m_actions(actions)
 {
     setAttribute(Qt::WA_DeleteOnClose);
     setProperty("peekpassDetailWindow", true);
@@ -638,16 +636,7 @@ void ItemDetailDialog::rebuildContent()
         return cardLayout;
     };
 
-    const auto triggerCopyFeedback = [](QPushButton* button, const QString& defaultText) {
-        if (!button)
-            return;
-        button->setText(uiText("복사됨", "Copied"));
-        QTimer::singleShot(1200, button, [button, defaultText] {
-            button->setText(defaultText);
-        });
-    };
-
-    const auto addFieldRow = [this, triggerCopyFeedback](QGridLayout* form, int row, const ItemDetailModel::DetailRow& detail) {
+    const auto addFieldRow = [this](QGridLayout* form, int row, const ItemDetailModel::DetailRow& detail) {
         auto* labelWidget = new QLabel(detail.label, this);
         labelWidget->setObjectName("detailLabel");
 
@@ -690,10 +679,8 @@ void ItemDetailDialog::rebuildContent()
             const QString copyText = detail.rawValue;
             const bool copySensitive = detail.copySensitive;
             auto* copyButton = new QPushButton(copyLabel, this);
-            connect(copyButton, &QPushButton::clicked, copyButton, [this, copyButton, copyLabel, copyText, copySensitive, triggerCopyFeedback] {
-                if (m_copyCallback)
-                    m_copyCallback(copyText, copySensitive);
-                triggerCopyFeedback(copyButton, copyLabel);
+            connect(copyButton, &QPushButton::clicked, copyButton, [this, copyButton, copyText, copySensitive] {
+                requestCopy(copyButton, {m_itemId, ItemAction::Field::RawText, copyText, copySensitive, false});
             });
             actionsLayout->addWidget(copyButton);
         }
@@ -706,7 +693,7 @@ void ItemDetailDialog::rebuildContent()
             delete actionsLayout;
     };
 
-    const auto addLiveTotpRow = [this, triggerCopyFeedback](QGridLayout* form, int row, const ItemDetailModel::DetailRow& detail) {
+    const auto addLiveTotpRow = [this](QGridLayout* form, int row, const ItemDetailModel::DetailRow& detail) {
         auto* labelWidget = new QLabel(detail.label, this);
         labelWidget->setObjectName("detailLabel");
 
@@ -731,18 +718,8 @@ void ItemDetailDialog::rebuildContent()
         const bool useItemFallback = detail.totpUseItemFallback;
         auto* copyButton = new QPushButton(copyLabel, this);
         connect(copyButton, &QPushButton::clicked, copyButton,
-            [this, copyButton, copyLabel, totpSecretOrUri, useItemFallback, triggerCopyFeedback] {
-                QString errorMessage;
-                QString code = TotpGenerator::generateTotpCode(totpSecretOrUri, &errorMessage);
-                if (code.isEmpty() && useItemFallback && m_totpFallback)
-                    code = m_totpFallback(m_itemId, &errorMessage);
-                if (code.isEmpty()) {
-                    copyButton->setToolTip(errorMessage);
-                    return;
-                }
-                if (m_copyCallback)
-                    m_copyCallback(code, true);
-                triggerCopyFeedback(copyButton, copyLabel);
+            [this, copyButton, totpSecretOrUri, useItemFallback] {
+                requestCopy(copyButton, {m_itemId, ItemAction::Field::Totp, totpSecretOrUri, true, useItemFallback});
             });
 
         form->addWidget(labelWidget, row, 0, Qt::AlignVCenter);
@@ -752,7 +729,7 @@ void ItemDetailDialog::rebuildContent()
         m_liveTotpBindings.push_back({totpSecretOrUri, useItemFallback, codeLabel, timerLabel});
     };
 
-    const auto addWebsiteRow = [this, triggerCopyFeedback](QGridLayout* form, int row, const ItemDetailModel::DetailRow& detail) {
+    const auto addWebsiteRow = [this](QGridLayout* form, int row, const ItemDetailModel::DetailRow& detail) {
         const QString trimmed = detail.rawValue;
 
         auto* labelWidget = new QLabel(detail.label, this);
@@ -789,10 +766,8 @@ void ItemDetailDialog::rebuildContent()
 
         const QString copyLabel = uiText("복사", "Copy");
         auto* copyButton = new QPushButton(copyLabel, this);
-        connect(copyButton, &QPushButton::clicked, copyButton, [this, copyButton, copyLabel, trimmed, triggerCopyFeedback] {
-            if (m_copyCallback)
-                m_copyCallback(trimmed, false);
-            triggerCopyFeedback(copyButton, copyLabel);
+        connect(copyButton, &QPushButton::clicked, copyButton, [this, copyButton, trimmed] {
+            requestCopy(copyButton, {m_itemId, ItemAction::Field::RawText, trimmed, false, false});
         });
         actionsLayout->addWidget(copyButton);
 
@@ -840,10 +815,8 @@ void ItemDetailDialog::rebuildContent()
             const QString notesText = section.notesText;
             const bool sensitiveNote = section.notesSensitive;
             connect(copyNotesButton, &QPushButton::clicked, copyNotesButton,
-                [this, copyNotesButton, copyLabel, notesText, sensitiveNote, triggerCopyFeedback] {
-                    if (m_copyCallback)
-                        m_copyCallback(notesText, sensitiveNote);
-                    triggerCopyFeedback(copyNotesButton, copyLabel);
+                [this, copyNotesButton, notesText, sensitiveNote] {
+                    requestCopy(copyNotesButton, {m_itemId, ItemAction::Field::RawText, notesText, sensitiveNote, false});
                 });
 
             QVBoxLayout* notesLayout = makeCard(section.title, copyNotesButton);
@@ -881,6 +854,29 @@ void ItemDetailDialog::rebuildContent()
         updateLiveTotpRows();
         m_totpTimer.start();
     }
+}
+
+void ItemDetailDialog::requestCopy(QPushButton* button, ItemAction::Request request)
+{
+    if (!m_actions)
+        return;
+    const QString label = button->text();
+    button->setEnabled(false);
+    m_actions->execute(std::move(request), [button = QPointer<QPushButton>(button), label](const ItemAction::Result& result) {
+        if (!button)
+            return;
+        if (result.outcome != ItemAction::Outcome::Succeeded) {
+            button->setToolTip(result.error);
+            button->setEnabled(true);
+            return;
+        }
+        button->setToolTip({});
+        button->setText(uiText("복사됨", "Copied"));
+        QTimer::singleShot(1200, button, [button, label] {
+            button->setText(label);
+            button->setEnabled(true);
+        });
+    });
 }
 
 void ItemDetailDialog::updateLiveTotpRows()

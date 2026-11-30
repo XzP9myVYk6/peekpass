@@ -1,8 +1,8 @@
 #pragma once
 
-#include "VaultTypes.h"
+#include "ItemAction.h"
 
-#include <functional>
+#include <QPointer>
 
 #include <QDialog>
 #include <QIcon>
@@ -22,14 +22,10 @@ class QVBoxLayout;
 class ItemDetailDialog : public QDialog
 {
 public:
-    using CopyCallback = std::function<void(const QString& text, bool sensitive)>;
-    using TotpFallbackCallback = std::function<QString(const QString& itemId, QString* errorMessage)>;
-
     ItemDetailDialog(const QString& itemId,
         const QString& fallbackTitle,
         const QIcon& itemIcon,
-        CopyCallback copyCallback,
-        TotpFallbackCallback totpFallback,
+        ItemAction* actions = nullptr,
         QWidget* parent = nullptr);
     ~ItemDetailDialog() override;
 
@@ -55,13 +51,13 @@ private:
 
     void updateWindowMask();
     void rebuildContent();
+    void requestCopy(QPushButton* button, ItemAction::Request request);
     void updateLiveTotpRows();
 
     QString m_itemId;
     QString m_fallbackTitle;
     QIcon m_itemIcon;
-    CopyCallback m_copyCallback;
-    TotpFallbackCallback m_totpFallback;
+    QPointer<ItemAction> m_actions;
     VaultItem m_details;
     bool m_hasDetails = false;
     QString m_errorMessage;

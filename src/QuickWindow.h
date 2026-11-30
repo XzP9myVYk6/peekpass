@@ -1,12 +1,11 @@
 #pragma once
 
-#include "PasswordManager.h"
+#include "ItemAction.h"
 
 #include <functional>
 #include <memory>
 
 #include <QElapsedTimer>
-#include <QFutureWatcher>
 #include <QHash>
 #include <QIcon>
 #include <QPoint>
@@ -33,7 +32,7 @@ class QResizeEvent;
 class QuickWindow : public QWidget
 {
 public:
-    explicit QuickWindow(QWidget* parent = nullptr);
+    explicit QuickWindow(QWidget* parent = nullptr, PasswordManager::ProviderFactory factory = {});
     ~QuickWindow() override;
 
     void preloadVault();
@@ -49,9 +48,7 @@ public:
     void setNotificationCallback(std::function<void(const QString&)> callback);
 
 private:
-    friend class QuickWindowTestAccess;
-    void clearVaultCache();
-    void verifyVaultAction(std::function<void()> action);
+    void clearVaultView();
     enum class AuthMode
     {
         None,
@@ -59,30 +56,9 @@ private:
         Unlock
     };
 
-    struct PrepareResult
-    {
-        quint64 generation = 0;
-        bool available = false;
-        VaultStatusInfo statusInfo;
-        QString errorMessage;
-    };
-
-    struct AuthResult
-    {
-        quint64 generation = 0;
-        bool ok = false;
-        bool loginMode = false;
-        QString errorMessage;
-    };
-
-    struct ItemsResult
-    {
-        quint64 generation = 0;
-        QVector<VaultItem> items;
-        QString errorMessage;
-    };
-
 protected:
+    void showEvent(QShowEvent* event) override;
+    void hideEvent(QHideEvent* event) override;
     bool eventFilter(QObject* watched, QEvent* event) override;
     void changeEvent(QEvent* event) override;
     void mousePressEvent(QMouseEvent* event) override;
@@ -94,7 +70,6 @@ protected:
 private:
     void openSettings();
     void resetApplicationData();
-    bool logoutPasswordManager(const QString& providerId, QString* errorMessage = nullptr);
     void applyStyle();
     void updateWindowMask();
     void updateFooter();
@@ -102,8 +77,6 @@ private:
     void updateWindowSize();
     void reload();
     void startSearch(const QString& keyword);
-    void startItemLoad(bool forceRefresh = false, bool quiet = false);
-    void handleItemsFinished();
     QVector<VaultItem> filterCachedItems(const QString& keyword) const;
     void restorePreservedSearch();
     void clearPreservedSearchState();
@@ -111,41 +84,33 @@ private:
     void preserveSearchState();
     void recordRecentItem(const QString& itemId);
     int recentItemRank(const QString& itemId) const;
-    const VaultItem* cachedItemById(const QString& itemId) const;
-    QString totpCodeForItem(const QString& itemId, QString* errorMessage = nullptr) const;
     void selectItemById(const QString& itemId);
     void moveSelection(int delta);
-    void prepareVault(bool interactive = true);
-    void handlePrepareFinished();
     void showStartupAuthPanel(AuthMode mode);
     void showAuthPanel(AuthMode mode);
     void focusAuthPrimaryInput();
     VaultAuthDescriptor currentAuthDescriptor() const;
     void hideAuthPanel();
     void submitAuth();
-    void handleAuthFinished();
     QString selectedAuthServerUrl() const;
     void setBusy(bool busy, const QString& message = {});
     void setAuthInputsEnabled(bool enabled);
     void syncVault();
-    void updateAutoSyncTimer();
     void reloadPasswordManager();
-    void continuePendingPreload();
-    void schedulePreloadRetry(int delayMs = 30000);
     void requestFaviconForRow(QListWidgetItem* row, const VaultItem& item);
     void fetchFavicon(const QString& host, const QUrl& url);
     void handleFaviconFinished(QNetworkReply* reply);
     void applyFaviconToVisibleRows(const QString& host, const QIcon& icon);
     void scheduleFocusLossCheck();
     void hideIfFocusLost();
+    void openDetailDialog(const VaultItem& details, const QString& title, const QIcon& icon);
+    void copyItem(QListWidgetItem* row, ItemAction::Field field, const QString& message);
     void copyPassword(QListWidgetItem* item);
     void copyUsername(QListWidgetItem* item);
     void copyTotp(QListWidgetItem* item);
     void openItemWebsite(QListWidgetItem* item);
     void showItemDetails(QListWidgetItem* item);
     void closeDetailWindows();
-    void copyToClipboard(const QString& text, bool sensitive);
-    void copyTextAndHide(const QString& text, bool sensitive, const QString& notificationMessage = {});
     void beginWindowDrag(QMouseEvent* event);
     bool updateWindowDrag(QMouseEvent* event);
     void finishWindowDrag();
@@ -186,38 +151,14 @@ private:
     QHash<QString, QIcon> m_faviconCache;
     QSet<QString> m_pendingFavicons;
     QTimer m_debounce;
-    QTimer m_refreshTimer;
-    QTimer m_sessionTimer;
-    QTimer m_preloadRetryTimer;
-    std::shared_ptr<PasswordManager> m_passwordManager = std::make_shared<PasswordManager>();
-    QFutureWatcher<PrepareResult> m_prepareWatcher;
-    QFutureWatcher<AuthResult> m_authWatcher;
-    QFutureWatcher<ItemsResult> m_itemsWatcher;
+    VaultSession m_session;
+    ItemAction m_actions;
     AuthMode m_authMode = AuthMode::None;
-    QString m_queuedSearchText;
-    QVector<VaultItem> m_cachedItems;
     QStringList m_recentItemIds;
-    bool m_itemsReady = false;
-    bool m_preloadingVault = false;
-    bool m_quietItemLoad = false;
-    bool m_syncing = false;
-    bool m_preloadPending = false;
-    bool m_retryInteractivePrepare = false;
     bool m_settingsOpen = false;
-    bool m_silentPreloadRetry = false;
-    bool m_intentionallyLocked = false;
-    bool m_resetting = false;
-    bool m_backgroundSessionCheck = false;
-    bool m_executingVerifiedAction = false;
-    QVector<std::function<void()>> m_pendingVaultActions;
-    quint64 m_vaultGeneration = 0;
-    quint64 m_clipboardGeneration = 0;
-    QByteArray m_lastCopiedClipboardHash;
     QElapsedTimer m_preservedSearchTimer;
     QString m_preservedSearchText;
     QString m_preservedItemId;
-    QString m_currentUserEmail;
-    QString m_currentServerUrl;
     bool m_dragging = false;
     bool m_dragMoved = false;
     QPoint m_dragOffset;

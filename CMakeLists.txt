@@ -34,6 +34,12 @@ add_library(peekpass_core STATIC
     src/ItemDetailDialog.h
     src/ItemDetailModel.cpp
     src/ItemDetailModel.h
+    src/VaultSession.cpp
+    src/VaultSession.h
+    src/ItemAction.cpp
+    src/ItemAction.h
+    src/SecureClipboard.cpp
+    src/SecureClipboard.h
     src/QuickWindow.cpp
     src/QuickWindow.h
     src/SettingsDialog.cpp
@@ -155,6 +161,12 @@ if(BUILD_TESTING)
     target_include_directories(peekpass_vault_provider_contract_tests PRIVATE tests)
     target_link_libraries(peekpass_vault_provider_contract_tests PRIVATE peekpass_core)
 
+    add_executable(peekpass_vault_session_tests tests/VaultSessionTests.cpp)
+    target_link_libraries(peekpass_vault_session_tests PRIVATE peekpass_core)
+
+    add_executable(peekpass_item_action_tests tests/ItemActionTests.cpp)
+    target_link_libraries(peekpass_item_action_tests PRIVATE peekpass_core)
+
     if(MSVC)
         target_compile_options(peekpass_fake_pass_cli PRIVATE /utf-8)
         target_compile_options(peekpass_fake_bw_cli PRIVATE /utf-8)
@@ -164,6 +176,8 @@ if(BUILD_TESTING)
         target_compile_options(peekpass_ui_tests PRIVATE /utf-8)
         target_compile_options(peekpass_vault_item_detail_tests PRIVATE /utf-8)
         target_compile_options(peekpass_vault_provider_contract_tests PRIVATE /utf-8)
+        target_compile_options(peekpass_vault_session_tests PRIVATE /utf-8)
+        target_compile_options(peekpass_item_action_tests PRIVATE /utf-8)
     endif()
 
     add_test(NAME cli_runner COMMAND peekpass_cli_runner_tests "$<TARGET_FILE:peekpass_fake_bw_cli>")
@@ -188,10 +202,15 @@ if(BUILD_TESTING)
     )
     set_tests_properties(vault_provider_contract PROPERTIES TIMEOUT 30)
 
+    add_test(NAME vault_session COMMAND peekpass_vault_session_tests)
+    add_test(NAME item_action COMMAND peekpass_item_action_tests)
+    set_tests_properties(vault_session item_action PROPERTIES TIMEOUT 30)
+    set_tests_properties(item_action PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
     if(WIN32)
         cmake_path(GET CMAKE_CXX_COMPILER PARENT_PATH PEEKPASS_COMPILER_DIR)
         cmake_path(NATIVE_PATH PEEKPASS_COMPILER_DIR NORMALIZE PEEKPASS_COMPILER_NATIVE_DIR)
-        set_property(TEST proton_pass_client quick_window cli_runner bw_client vault_item_detail vault_provider_contract APPEND PROPERTY
+        set_property(TEST proton_pass_client quick_window cli_runner bw_client vault_item_detail vault_provider_contract vault_session item_action APPEND PROPERTY
             ENVIRONMENT_MODIFICATION
                 "PATH=path_list_prepend:$<SHELL_PATH:$<TARGET_FILE_DIR:Qt6::Core>>"
                 "PATH=path_list_prepend:${PEEKPASS_COMPILER_NATIVE_DIR}"
