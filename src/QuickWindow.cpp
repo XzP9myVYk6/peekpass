@@ -1060,7 +1060,10 @@ QuickWindow::QuickWindow(QWidget* parent, PasswordManager::ProviderFactory facto
     connect(&m_session, &VaultSession::resetFinished, this, [this] {
         setBusy(false);
         hide();
-        QTimer::singleShot(0, qApp, &QCoreApplication::quit);
+        if (m_shutdownRequest)
+            m_shutdownRequest();
+        else
+            QTimer::singleShot(0, qApp, &QCoreApplication::quit);
     });
 
     connect(qApp, &QApplication::focusChanged, this, [this](QWidget* old, QWidget* now) {
@@ -1153,6 +1156,25 @@ void QuickWindow::setSettingsChangedCallback(std::function<void()> callback)
 void QuickWindow::setSettingsDialogStateCallback(std::function<void(bool)> callback)
 {
     m_settingsDialogStateCallback = std::move(callback);
+}
+
+void QuickWindow::setShutdownRequestCallback(std::function<void()> callback)
+{
+    m_shutdownRequest = std::move(callback);
+}
+
+bool QuickWindow::supportsVaultLock() const
+{
+    // Only providers that unlock inside peekpass can be locked; for the rest a lock
+    // ends the provider session.
+    return m_session.authDescriptor(VaultAuthStage::Unlock).flow == VaultAuthFlow::PasswordUnlock;
+}
+
+void QuickWindow::prepareForShutdown()
+{
+    m_debounce.stop();
+    closeDetailWindows();
+    hide();
 }
 
 void QuickWindow::setNotificationCallback(std::function<void(const QString&)> callback)
@@ -1478,24 +1500,21 @@ void QuickWindow::openSettings()
     SettingsDialog dialog(isVisible() ? this : nullptr);
     const int result = dialog.exec();
 
+    // Always report the close first, whatever the outcome; settingsChanged follows only
+    // for an accepted save.
     m_settingsOpen = false;
+    if (m_settingsDialogStateCallback)
+        m_settingsDialogStateCallback(false);
 
-    if (result != QDialog::Accepted) {
-        if (m_settingsDialogStateCallback)
-            m_settingsDialogStateCallback(false);
+    if (result != QDialog::Accepted)
         return;
-    }
 
     if (dialog.resetRequested()) {
-        if (m_settingsDialogStateCallback)
-            m_settingsDialogStateCallback(false);
         resetApplicationData();
         return;
     }
 
     if (dialog.logoutRequested()) {
-        if (m_settingsDialogStateCallback)
-            m_settingsDialogStateCallback(false);
         const QString providerId = dialog.logoutPasswordManagerType();
         if (providerId == m_session.providerId()) {
             m_search->clear();
@@ -1513,8 +1532,6 @@ void QuickWindow::openSettings()
     reloadPasswordManager();
     if (m_settingsChanged)
         m_settingsChanged();
-    else if (m_settingsDialogStateCallback)
-        m_settingsDialogStateCallback(false);
 
     applySettings();
     preloadVault();

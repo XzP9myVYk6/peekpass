@@ -40,12 +40,19 @@ public:
     void showSettings();
     void syncVaultNow();
     QString passwordManagerName() const;
+    // Capability of the active provider: true when "lock" keeps the session (unlockable
+    // in peekpass), false when locking signs out of the provider.
+    bool supportsVaultLock() const;
     bool lockVault(QString* errorMessage = nullptr);
     bool logoutVault(QString* errorMessage = nullptr);
     void applySettings();
     void setSettingsChangedCallback(std::function<void()> callback);
     void setSettingsDialogStateCallback(std::function<void(bool)> callback);
     void setNotificationCallback(std::function<void(const QString&)> callback);
+    // Called instead of quitting directly once a reset finishes.
+    void setShutdownRequestCallback(std::function<void()> callback);
+    // First step of the ordered desktop shutdown.
+    void prepareForShutdown();
 
 private:
     void clearVaultView();
@@ -166,4 +173,5 @@ private:
     std::function<void()> m_settingsChanged;
     std::function<void(bool)> m_settingsDialogStateCallback;
     std::function<void(const QString&)> m_notificationCallback;
+    std::function<void()> m_shutdownRequest;
 };

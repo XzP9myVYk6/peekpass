@@ -1,4 +1,5 @@
 #include "AppSettings.h"
+#include "DesktopLifecycle.h"
 #include "I18n.h"
 #include "QuickWindow.h"
 #include "SingleInstance.h"
@@ -14,7 +15,6 @@
 #include <QMessageBox>
 #include <QPainter>
 #include <QPixmap>
-#include <QSessionManager>
 #include <QString>
 #include <QStyle>
 #include <QSystemTrayIcon>
@@ -116,21 +116,6 @@ int main(int argc, char* argv[])
         return window.isVisible() ? &window : nullptr;
     };
 
-    instance.setActivationHandler([&window] {
-        if (QWidget* modal = QApplication::activeModalWidget()) {
-            modal->show();
-            modal->raise();
-            modal->activateWindow();
-            return;
-        }
-        if (window.isVisible()) {
-            window.raise();
-            window.activateWindow();
-        } else {
-            window.showQuick();
-        }
-    });
-
     QMenu trayMenu;
     QAction* openAction = trayMenu.addAction(QString());
     QAction* syncAction = trayMenu.addAction(QString());
@@ -148,10 +133,7 @@ int main(int argc, char* argv[])
     const auto updateTrayTexts = [&] {
         openAction->setText(uiText("Open", "열기"));
         syncAction->setText(uiText("Sync now", "지금 동기화"));
-        if (window.passwordManagerName() == QStringLiteral("Proton Pass"))
-            lockAction->setText(uiText("Log out", "로그아웃"));
-        else
-            lockAction->setText(uiText("Lock", "잠금"));
+        lockAction->setText(window.supportsVaultLock() ? uiText("Lock", "잠금") : uiText("Log out", "로그아웃"));
         settingsAction->setText(uiText("Settings", "설정"));
         checkUpdateAction->setText(uiText("Check for updates...", "업데이트 확인..."));
         quitAction->setText(uiText("Quit", "종료"));
@@ -161,19 +143,53 @@ int main(int argc, char* argv[])
     };
     updateTrayTexts();
 
+#ifdef Q_OS_WIN
+    WinHotkey hotkey;
+    HotkeyController* hotkeyController = &hotkey;
+#else
+    HotkeyController* hotkeyController = nullptr;
+#endif
+
+    DesktopLifecycle::Hooks hooks;
+    hooks.showQuick = [&window] { window.showQuick(); };
+    hooks.showSettings = [&window] { window.showSettings(); };
+    hooks.prepareForShutdown = [&window] { window.prepareForShutdown(); };
+    DesktopLifecycle lifecycle(&window, hotkeyController, std::move(hooks));
+    lifecycle.attachSingleInstance(instance);
+    lifecycle.attachTray(&trayIcon, openAction, settingsAction, quitAction);
+    lifecycle.attachSessionManager(app);
+    lifecycle.attachUpdater(UpdateChecker::instance());
+#ifdef Q_OS_WIN
+    hotkey.setActivationHandler(lifecycle.hotkeyActivationHandler());
+    app.installNativeEventFilter(&hotkey);
+#endif
+
+    window.setSettingsDialogStateCallback([&lifecycle](bool open) { lifecycle.setSettingsDialogOpen(open); });
+    window.setSettingsChangedCallback([&lifecycle] { lifecycle.settingsChanged(); });
+    window.setShutdownRequestCallback([&lifecycle] {
+        lifecycle.requestShutdown(DesktopLifecycle::ShutdownTrigger::ResetComplete);
+    });
+    QObject::connect(&lifecycle, &DesktopLifecycle::settingsApplied, &window, [&] {
+        reloadTranslator();
+        updateTrayTexts();
+    });
+    QObject::connect(&lifecycle, &DesktopLifecycle::hotkeyRegistrationFailed, &window,
+        [&dialogParent](const QKeySequence&, const QString& detail, bool) {
+            QMessageBox::warning(
+                dialogParent(),
+                uiText("Hotkey", "단축키"),
+                QString("%1\n\n%2\n\n%3")
+                    .arg(uiText("Failed to register the configured hotkey.",
+                                "설정된 단축키를 등록하지 못했습니다."),
+                        detail,
+                        uiText("Another app, such as 1Password, may already be using this shortcut.",
+                               "1Password 같은 다른 앱이 이미 이 단축키를 사용 중일 수 있습니다.")));
+        });
+
     window.setNotificationCallback([&trayIcon](const QString& message) {
         if (!trayIcon.isVisible() || message.trimmed().isEmpty())
             return;
         trayIcon.showMessage(QStringLiteral("peekpass"), message, QSystemTrayIcon::Information, 2000);
-    });
-
-    QObject::connect(openAction, &QAction::triggered, &window, [&window] {
-        if (QWidget* modal = QApplication::activeModalWidget()) {
-            modal->raise();
-            modal->activateWindow();
-            return;
-        }
-        window.showQuick();
     });
 
     QObject::connect(syncAction, &QAction::triggered, &window, [&window] {
@@ -181,83 +197,31 @@ int main(int argc, char* argv[])
     });
 
     QObject::connect(lockAction, &QAction::triggered, &window, [&window, &trayIcon, &dialogParent] {
+        const bool locks = window.supportsVaultLock();
+        const QString provider = window.passwordManagerName();
         QString errorMessage;
-        if (window.passwordManagerName() == QStringLiteral("Proton Pass")) {
-            if (!window.lockVault(&errorMessage)) {
-                QMessageBox::warning(
-                    dialogParent(),
-                    QStringLiteral("Proton Pass"),
-                    errorMessage.isEmpty()
-                        ? uiText("Could not sign out of the Proton Pass session.",
-                                 "Proton Pass 세션에서 로그아웃하지 못했습니다.")
-                        : errorMessage);
-                return;
-            }
-
-            trayIcon.showMessage("peekpass", uiText("Proton Pass session signed out.", "Proton Pass 세션에서 로그아웃했습니다."));
-            return;
-        }
-
         if (!window.lockVault(&errorMessage)) {
             QMessageBox::warning(
                 dialogParent(),
-                uiText("Bitwarden Lock", "Bitwarden 잠금"),
+                provider,
                 errorMessage.isEmpty()
-                    ? uiText("Could not lock the Bitwarden vault.",
-                             "Bitwarden vault를 잠그지 못했습니다.")
+                    ? (locks ? uiText("Could not lock the %1 vault.", "%1 vault를 잠그지 못했습니다.")
+                             : uiText("Could not sign out of the %1 session.", "%1 세션에서 로그아웃하지 못했습니다."))
+                          .arg(provider)
                     : errorMessage);
             return;
         }
 
         trayIcon.showMessage(
-            "peekpass",
-            uiText("Bitwarden vault locked.", "Bitwarden vault를 잠갔습니다."));
-    });
-
-    QObject::connect(settingsAction, &QAction::triggered, &window, [&window] {
-        if (QWidget* modal = QApplication::activeModalWidget()) {
-            modal->raise();
-            modal->activateWindow();
-            return;
-        }
-        window.showSettings();
+            QStringLiteral("peekpass"),
+            (locks ? uiText("%1 vault locked.", "%1 vault를 잠갔습니다.")
+                   : uiText("%1 session signed out.", "%1 세션에서 로그아웃했습니다."))
+                .arg(provider));
     });
 
     QObject::connect(checkUpdateAction, &QAction::triggered, &window, [&window, &trayIcon] {
         UpdateChecker::instance().checkForUpdates(true, &window, &trayIcon);
     });
-
-    QObject::connect(quitAction, &QAction::triggered, &app, [&trayIcon] {
-        trayIcon.hide();
-        QApplication::closeAllWindows();
-        QApplication::quit();
-    });
-
-    instance.setQuitHandler([&trayIcon] {
-        trayIcon.hide();
-        QApplication::closeAllWindows();
-        QApplication::quit();
-    });
-
-    QObject::connect(&app, &QGuiApplication::commitDataRequest, &app, [&trayIcon](QSessionManager&) {
-        trayIcon.hide();
-        QTimer::singleShot(0, qApp, [] {
-            QApplication::closeAllWindows();
-            QApplication::quit();
-        });
-    });
-
-    QObject::connect(&trayIcon, &QSystemTrayIcon::activated, &window,
-        [&window](QSystemTrayIcon::ActivationReason reason) {
-            if (reason == QSystemTrayIcon::Trigger || reason == QSystemTrayIcon::DoubleClick) {
-                if (QWidget* modal = QApplication::activeModalWidget()) {
-                    modal->raise();
-                    modal->activateWindow();
-                    return;
-                }
-                window.showQuick();
-            }
-        });
 
     if (QSystemTrayIcon::isSystemTrayAvailable()) {
         trayIcon.show();
@@ -269,62 +233,8 @@ int main(int argc, char* argv[])
                    "시스템 트레이를 사용할 수 없습니다. peekpass는 트레이 아이콘 없이 계속 실행됩니다."));
     }
 
-#ifdef Q_OS_WIN
-    WinHotkey hotkey(&window);
-    app.installNativeEventFilter(&hotkey);
-    QKeySequence activeHotkey = AppSettings::showHotkey();
-
-    window.setSettingsDialogStateCallback([&hotkey](bool open) {
-        if (open)
-            hotkey.unregisterHotkey();
-        else
-            hotkey.registerHotkey();
-    });
-
-    window.setSettingsChangedCallback([&] {
-        reloadTranslator();
-        updateTrayTexts();
-        const QKeySequence requestedHotkey = AppSettings::showHotkey();
-        hotkey.unregisterHotkey();
-        if (hotkey.registerHotkey()) {
-            activeHotkey = requestedHotkey;
-            return;
-        }
-
-        const QString failureDetail = hotkey.lastError();
-        if (!activeHotkey.isEmpty() && activeHotkey != requestedHotkey) {
-            AppSettings::setShowHotkey(activeHotkey);
-            hotkey.registerHotkey();
-        }
-
-        QMessageBox::warning(
-            dialogParent(),
-            uiText("Hotkey", "단축키"),
-            QString("%1\n\n%2\n\n%3")
-                .arg(uiText("Failed to register the configured hotkey.",
-                            "설정된 단축키를 등록하지 못했습니다."),
-                    failureDetail,
-                    uiText("Another app, such as 1Password, may already be using this shortcut.",
-                           "1Password 같은 다른 앱이 이미 이 단축키를 사용 중일 수 있습니다."))
-        );
-    });
-
-    if (!hotkey.registerHotkey()) {
-        QMessageBox::warning(
-            nullptr,
-            uiText("Hotkey", "단축키"),
-            QString("%1\n\n%2\n\n%3")
-                .arg(uiText("Failed to register the configured hotkey.",
-                            "설정된 단축키를 등록하지 못했습니다."),
-                    hotkey.lastError(),
-                    uiText("Another app, such as 1Password, may already be using this shortcut.",
-                           "1Password 같은 다른 앱이 이미 이 단축키를 사용 중일 수 있습니다.")));
-    }
-#else
-    window.setSettingsChangedCallback([&] {
-        reloadTranslator();
-        updateTrayTexts();
-    });
+    lifecycle.start();
+#ifndef Q_OS_WIN
     window.showQuick();
 #endif
 

@@ -1,10 +1,8 @@
 #include "WinHotkey.h"
 
-#include "AppSettings.h"
 #include "I18n.h"
-#include "QuickWindow.h"
 
-#include <QApplication>
+#include <QCoreApplication>
 #include <QKeyCombination>
 #include <QKeySequence>
 
@@ -177,11 +175,6 @@ QString formatWindowsError(DWORD error)
 #endif
 }
 
-WinHotkey::WinHotkey(QuickWindow* window)
-    : m_window(window)
-{
-}
-
 WinHotkey::~WinHotkey()
 {
     if (QCoreApplication* app = QCoreApplication::instance())
@@ -223,13 +216,17 @@ bool WinHotkey::isSupportedHotkey(const QKeySequence& sequence, QString* errorMe
     return true;
 }
 
-bool WinHotkey::registerHotkey()
+void WinHotkey::setActivationHandler(std::function<void()> handler)
+{
+    m_activate = std::move(handler);
+}
+
+bool WinHotkey::registerHotkey(const QKeySequence& sequence)
 {
 #ifdef Q_OS_WIN
     if (m_registered)
-        return true;
+        unregisterHotkey();
 
-    const QKeySequence sequence = AppSettings::showHotkey();
     if (!isSupportedHotkey(sequence, &m_lastError))
         return false;
 
@@ -247,6 +244,7 @@ bool WinHotkey::registerHotkey()
         .arg(sequence.toString(QKeySequence::NativeText), formatWindowsError(GetLastError()));
     return false;
 #else
+    Q_UNUSED(sequence);
     m_lastError = uiText("Global hotkeys are only implemented on Windows in this MVP.",
                          "이 MVP에서는 전역 단축키가 Windows에서만 구현되어 있습니다.");
     return false;
@@ -277,10 +275,8 @@ bool WinHotkey::nativeEventFilter(const QByteArray& eventType, void* message, qi
     MSG* msg = static_cast<MSG*>(message);
 
     if (msg && msg->message == WM_HOTKEY && static_cast<int>(msg->wParam) == HotkeyId) {
-        if (QApplication::activeModalWidget())
-            return true;
-        if (m_window)
-            m_window->showQuick();
+        if (m_activate)
+            m_activate();
 
         return true;
     }
