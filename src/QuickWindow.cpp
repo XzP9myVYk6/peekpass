@@ -4,19 +4,14 @@
 #include "I18n.h"
 #include "ItemDetailDialog.h"
 #include "SettingsDialog.h"
-#include "TotpGenerator.h"
 
 #include <QAbstractItemView>
 #include <QAction>
 #include <QApplication>
-#include <QClipboard>
 #include <QComboBox>
-#include <QCryptographicHash>
 #include <QCursor>
-#include <QDateTime>
 #include <QDesktopServices>
 #include <QDialog>
-#include <QDialogButtonBox>
 #include <QEvent>
 #include <QGuiApplication>
 #include <QGridLayout>
@@ -29,31 +24,25 @@
 #include <QListWidget>
 #include <QMenu>
 #include <QMessageBox>
-#include <QMessageAuthenticationCode>
-#include <QMimeData>
 #include <QMouseEvent>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QNetworkRequest>
 #include <QPainter>
 #include <QPainterPath>
-#include <QPlainTextEdit>
 #include <QProgressBar>
 #include <QPixmap>
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QResizeEvent>
 #include <QScreen>
-#include <QScrollArea>
 #include <QShortcut>
 #include <QSizePolicy>
 #include <QSignalBlocker>
 #include <QStringList>
 #include <QUrl>
-#include <QUrlQuery>
 #include <QVBoxLayout>
 #include <QtGlobal>
-#include <QtConcurrent/QtConcurrentRun>
 
 #include <algorithm>
 #include <utility>
@@ -65,7 +54,6 @@
 namespace
 {
 constexpr int ItemIdRole = Qt::UserRole;
-constexpr int UsernameRole = Qt::UserRole + 1;
 constexpr int FaviconHostRole = Qt::UserRole + 2;
 constexpr int MaxRecentItems = 30;
 
@@ -606,33 +594,6 @@ QString itemSearchText(const VaultItem& item)
     return values.join(QLatin1Char('\n')).toLower();
 }
 
-struct PrimaryCopyValue
-{
-    QString text;
-    bool sensitive = false;
-};
-
-PrimaryCopyValue primaryCopyValue(const VaultItem& item)
-{
-    if (!item.username.isEmpty())
-        return {item.username, false};
-
-    if (item.kind == ItemKind::SecureNote && !item.notes.isEmpty())
-        return {item.notes, true};
-    if (item.kind == ItemKind::Card && !item.card.number.isEmpty())
-        return {item.card.number, true};
-    if (item.kind == ItemKind::Identity) {
-        if (!item.identity.username.isEmpty())
-            return {item.identity.username, false};
-        if (!item.identity.email.isEmpty())
-            return {item.identity.email, false};
-    }
-    if (item.kind == ItemKind::SshKey && !item.sshKey.publicKey.isEmpty())
-        return {item.sshKey.publicKey, false};
-
-    return {};
-}
-
 int itemMatchGroup(const VaultItem& item, const QString& needle)
 {
     if (item.name.compare(needle, Qt::CaseInsensitive) == 0)
@@ -654,8 +615,10 @@ int resultRowHeight()
 }
 }
 
-QuickWindow::QuickWindow(QWidget* parent)
+QuickWindow::QuickWindow(QWidget* parent, PasswordManager::ProviderFactory factory)
     : QWidget(parent)
+    , m_session(std::move(factory))
+    , m_actions(m_session)
 {
     setObjectName("quickWindow");
     setWindowTitle("peekpass");
@@ -773,12 +736,7 @@ QuickWindow::QuickWindow(QWidget* parent)
     m_authBrowserLogin = new QPushButton(m_authPanel);
     m_authBrowserLogin->setObjectName("browserLoginButton");
     connect(m_authBrowserLogin, &QPushButton::clicked, this, [this] {
-        QString error;
-        if (!m_passwordManager->startExternalLogin(&error)) {
-            setStatus(error);
-            return;
-        }
-        setStatus(currentAuthDescriptor().externalLoginStartedMessage);
+        m_session.startExternalLogin();
     });
 
     auto* authForm = new QGridLayout;
@@ -848,41 +806,12 @@ QuickWindow::QuickWindow(QWidget* parent)
     m_debounce.setSingleShot(true);
     m_debounce.setInterval(60);
 
-    m_refreshTimer.setSingleShot(false);
-    connect(&m_refreshTimer, &QTimer::timeout, this, [this] {
-        if (m_passwordManager->hasSession())
-            startItemLoad(true, true);
-        else
-            m_refreshTimer.stop();
-    });
-    updateAutoSyncTimer();
-
-    m_sessionTimer.setInterval(15000);
-    connect(&m_sessionTimer, &QTimer::timeout, this, [this] {
-        if (m_itemsReady && !m_prepareWatcher.isRunning() && !m_authWatcher.isRunning()
-            && !m_itemsWatcher.isRunning())
-            prepareVault(false);
-    });
-    m_sessionTimer.start();
-
-    m_preloadRetryTimer.setSingleShot(true);
-    connect(&m_preloadRetryTimer, &QTimer::timeout, this, [this] {
-        if (m_resetting || m_intentionallyLocked || m_itemsReady || m_authMode != AuthMode::None)
-            return;
-        if (m_prepareWatcher.isRunning() || m_authWatcher.isRunning() || m_itemsWatcher.isRunning()) {
-            schedulePreloadRetry();
-            return;
-        }
-        m_silentPreloadRetry = true;
-        prepareVault(false);
-    });
-
     connect(m_search, &QLineEdit::textEdited, this, [this] {
         clearPreservedSearchState();
     });
 
     connect(m_search, &QLineEdit::textChanged, this, [this] {
-        if (m_itemsReady || m_search->text().trimmed().isEmpty()) {
+        if (m_session.ready() || m_search->text().trimmed().isEmpty()) {
             m_debounce.stop();
             reload();
             return;
@@ -914,7 +843,7 @@ QuickWindow::QuickWindow(QWidget* parent)
 
         m_list->setCurrentItem(item);
 
-        const VaultItem* cached = cachedItemById(item->data(ItemIdRole).toString());
+        const VaultItem* cached = m_session.item(item->data(ItemIdRole).toString());
 
         QMenu menu(this);
         menu.setStyleSheet(menuStyle());
@@ -927,8 +856,7 @@ QuickWindow::QuickWindow(QWidget* parent)
 
         if (cached) {
             copyPasswordAction->setEnabled(!cached->password.isEmpty());
-            const PrimaryCopyValue primary = primaryCopyValue(*cached);
-            copyUsernameAction->setEnabled(!primary.text.isEmpty() || !cached->username.isEmpty());
+            copyUsernameAction->setEnabled(ItemAction::hasPrimaryValue(*cached));
             copyTotpAction->setEnabled(!cached->totp.isEmpty());
         }
 
@@ -957,7 +885,7 @@ QuickWindow::QuickWindow(QWidget* parent)
     auto* escape = new QShortcut(QKeySequence(Qt::Key_Escape), this);
     connect(escape, &QShortcut::activated, this, [this] {
         if (m_authMode != AuthMode::None) {
-            if (m_authWatcher.isRunning())
+            if (m_session.authenticating())
                 return;
             m_authPassword->clear();
             m_authCode->clear();
@@ -1029,7 +957,7 @@ QuickWindow::QuickWindow(QWidget* parent)
     });
 
     connect(m_authCancel, &QPushButton::clicked, this, [this] {
-        if (m_authWatcher.isRunning())
+        if (m_session.authenticating())
             return;
         m_authPassword->clear();
         m_authCode->clear();
@@ -1044,7 +972,7 @@ QuickWindow::QuickWindow(QWidget* parent)
     });
 
     connect(m_authPasswordManager, &QComboBox::currentIndexChanged, this, [this] {
-        if (m_authMode != AuthMode::Login || m_authWatcher.isRunning())
+        if (m_authMode != AuthMode::Login || m_session.authenticating())
             return;
 
         const QString type = m_authPasswordManager->currentData().toString();
@@ -1058,7 +986,7 @@ QuickWindow::QuickWindow(QWidget* parent)
         if (m_settingsChanged)
             m_settingsChanged();
 
-        prepareVault(true);
+        m_session.refresh();
     });
 
     connect(m_authEmail, &QLineEdit::returnPressed, this, [this] {
@@ -1073,19 +1001,66 @@ QuickWindow::QuickWindow(QWidget* parent)
         submitAuth();
     });
 
-    connect(&m_prepareWatcher, &QFutureWatcher<PrepareResult>::finished, this, [this] {
-        handlePrepareFinished();
-        continuePendingPreload();
+    connect(&m_session, &VaultSession::cacheInvalidated, this, &QuickWindow::clearVaultView);
+    connect(&m_session, &VaultSession::busyChanged, this, [this](bool busy, const QString& message) {
+        setAuthInputsEnabled(!m_session.authenticating());
+        setBusy(busy, message);
+        updateFooter();
     });
-
-    connect(&m_authWatcher, &QFutureWatcher<AuthResult>::finished, this, [this] {
-        handleAuthFinished();
-        continuePendingPreload();
+    connect(&m_session, &VaultSession::errorOccurred, this, [this](const QString& message, bool quiet) {
+        if (!quiet || isVisible())
+            setStatus(message);
+        else if (m_notificationCallback)
+            m_notificationCallback(message);
     });
-
-    connect(&m_itemsWatcher, &QFutureWatcher<ItemsResult>::finished, this, [this] {
-        handleItemsFinished();
-        continuePendingPreload();
+    connect(&m_session, &VaultSession::authenticationFinished, this, [this](bool success) {
+        m_authPassword->clear();
+        if (!success)
+            focusAuthPrimaryInput();
+    });
+    connect(&m_session, &VaultSession::externalLoginStarted, this, [this] {
+        setStatus(currentAuthDescriptor().externalLoginStartedMessage);
+    });
+    connect(&m_session, &VaultSession::authRequired, this,
+        [this](VaultAuthStage stage, VaultSession::Presentation presentation, const QString& message) {
+            const auto mode = stage == VaultAuthStage::Login ? AuthMode::Login : AuthMode::Unlock;
+            if (presentation == VaultSession::Presentation::Startup)
+                showStartupAuthPanel(mode);
+            else
+                showAuthPanel(mode);
+            if (!message.isEmpty()) {
+                m_authNote->setText(m_authNote->text() + QStringLiteral("\n\n") + message);
+                updateWindowSize();
+            }
+        });
+    connect(&m_session, &VaultSession::itemsUpdated, this, [this] {
+        const bool hadAuth = m_authMode != AuthMode::None;
+        if (hadAuth)
+            hideAuthPanel();
+        m_search->setEnabled(true);
+        if (!m_search->text().trimmed().isEmpty())
+            startSearch(m_search->text());
+        if (hadAuth && isVisible())
+            m_search->setFocus();
+        updateFooter();
+    });
+    connect(&m_session, &VaultSession::syncFinished, this, [this] {
+        if (isVisible()) {
+            const auto message = uiText("동기화 완료", "Sync complete");
+            setStatus(message);
+            QTimer::singleShot(1400, this, [this, message] {
+                if (!m_session.working() && (m_status->text() == message
+                        || m_search->placeholderText() == message))
+                    setStatus({});
+            });
+        } else if (m_notificationCallback) {
+            m_notificationCallback(uiText("보관함 동기화를 완료했습니다.", "Vault sync complete."));
+        }
+    });
+    connect(&m_session, &VaultSession::resetFinished, this, [this] {
+        setBusy(false);
+        hide();
+        QTimer::singleShot(0, qApp, &QCoreApplication::quit);
     });
 
     connect(qApp, &QApplication::focusChanged, this, [this](QWidget* old, QWidget* now) {
@@ -1103,61 +1078,20 @@ QuickWindow::QuickWindow(QWidget* parent)
 
 QuickWindow::~QuickWindow()
 {
-    clearVaultCache();
+    closeDetailWindows();
 }
 
-void QuickWindow::clearVaultCache()
+void QuickWindow::clearVaultView()
 {
-    ++m_vaultGeneration;
-    m_pendingVaultActions.clear();
     closeDetailWindows();
-    m_refreshTimer.stop();
-    m_itemsReady = false;
-    if (!m_itemsWatcher.isRunning()) {
-        const QSignalBlocker blocker(m_itemsWatcher);
-        m_itemsWatcher.setFuture(QFuture<ItemsResult>{});
-    }
-    for (VaultItem& item : m_cachedItems)
-        item.scrub();
-    m_cachedItems.clear();
     m_recentItemIds.clear();
     m_faviconCache.clear();
     m_pendingFavicons.clear();
-    m_queuedSearchText.clear();
     clearPreservedSearchState();
     m_list->clear();
     m_list->setVisible(false);
-    m_list->setEnabled(true);
-    ++m_clipboardGeneration;
-    if (auto* clipboard = QApplication::clipboard()) {
-        const bool owns = clipboard->ownsClipboard();
-        const bool matchesHash = !m_lastCopiedClipboardHash.isEmpty()
-            && QCryptographicHash::hash(clipboard->text().toUtf8(), QCryptographicHash::Sha256)
-                == m_lastCopiedClipboardHash;
-        if (owns || matchesHash)
-            clipboard->clear();
-    }
-    m_lastCopiedClipboardHash.clear();
-}
-
-void QuickWindow::verifyVaultAction(std::function<void()> action)
-{
-    if (m_resetting || m_authMode != AuthMode::None || m_authWatcher.isRunning())
-        return;
-
-    if (!AppSettings::verifySessionBeforeCopyEnabled() && m_itemsReady && m_passwordManager->hasSession()) {
-        if (action) {
-            m_executingVerifiedAction = true;
-            action();
-            m_executingVerifiedAction = false;
-        }
-        if (!m_prepareWatcher.isRunning())
-            prepareVault(false);
-        return;
-    }
-
-    m_pendingVaultActions.push_back(std::move(action));
-    prepareVault(true);
+    setAuthInputsEnabled(true);
+    updateFooter();
 }
 
 void QuickWindow::applySettings()
@@ -1174,7 +1108,7 @@ void QuickWindow::applySettings()
         m_faviconCache.clear();
     if (!AppSettings::showResultIcons() || !AppSettings::fetchFaviconsFromWeb())
         m_pendingFavicons.clear();
-    if (m_itemsReady && m_authMode == AuthMode::None && m_search && !m_search->text().trimmed().isEmpty()) {
+    if (m_session.ready() && m_authMode == AuthMode::None && m_search && !m_search->text().trimmed().isEmpty()) {
         startSearch(m_search->text());
     } else if (m_list) {
         for (int rowIndex = 0; rowIndex < m_list->count(); ++rowIndex) {
@@ -1182,7 +1116,7 @@ void QuickWindow::applySettings()
             if (!row)
                 continue;
 
-            const VaultItem* item = cachedItemById(row->data(ItemIdRole).toString());
+            const VaultItem* item = m_session.item(row->data(ItemIdRole).toString());
             row->setSizeHint(QSize(0, resultRowHeight()));
             if (item)
                 row->setText(displayName(*item));
@@ -1196,7 +1130,6 @@ void QuickWindow::applySettings()
                 requestFaviconForRow(row, *item);
         }
     }
-    updateAutoSyncTimer();
     updateFooter();
     updateWindowSize();
     if (isVisible())
@@ -1205,30 +1138,10 @@ void QuickWindow::applySettings()
 
 void QuickWindow::reloadPasswordManager()
 {
-    m_passwordManager->applySessionStoragePreference();
-
-    if (m_passwordManager->isConfiguredProvider()) {
-        m_passwordManager->reloadSettings();
-        return;
-    }
-
-    const bool wasInAuthMode = m_authMode != AuthMode::None;
-    clearVaultCache();
-    m_passwordManager = std::make_shared<PasswordManager>();
-    m_refreshTimer.stop();
-    m_itemsReady = false;
-    m_cachedItems.clear();
-    m_recentItemIds.clear();
-    m_currentUserEmail.clear();
-    m_currentServerUrl.clear();
-    if (m_list) {
-        m_list->clear();
-        m_list->setVisible(false);
-    }
-    if (wasInAuthMode) {
+    if (m_session.reloadSettings()) {
         hideAuthPanel();
         if (isVisible())
-            showAuthPanel(AuthMode::Login);
+            m_session.prepareOnShow();
     }
 }
 
@@ -1333,6 +1246,18 @@ bool QuickWindow::eventFilter(QObject* watched, QEvent* event)
     return QWidget::eventFilter(watched, event);
 }
 
+void QuickWindow::showEvent(QShowEvent* event)
+{
+    QWidget::showEvent(event);
+    m_session.setVisible(true);
+}
+
+void QuickWindow::hideEvent(QHideEvent* event)
+{
+    QWidget::hideEvent(event);
+    m_session.setVisible(false);
+}
+
 void QuickWindow::changeEvent(QEvent* event)
 {
     QWidget::changeEvent(event);
@@ -1428,16 +1353,10 @@ bool QuickWindow::nativeEvent(const QByteArray& eventType, void* message, qintpt
         auto* msg = static_cast<MSG*>(message);
         if (msg && msg->message == WM_POWERBROADCAST
             && (msg->wParam == PBT_APMRESUMEAUTOMATIC || msg->wParam == PBT_APMRESUMESUSPEND)) {
-            if (!m_resetting && !m_intentionallyLocked && m_authMode == AuthMode::None) {
-                QTimer::singleShot(5000, this, [this] {
-                    if (m_resetting || m_intentionallyLocked || m_authMode != AuthMode::None)
-                        return;
-                    if (m_itemsReady && m_passwordManager->hasSession())
-                        startItemLoad(true, true);
-                    else
-                        schedulePreloadRetry(0);
-                });
-            }
+            QTimer::singleShot(5000, this, [this] {
+                if (m_authMode == AuthMode::None)
+                    m_session.resume();
+            });
         }
     }
 #else
@@ -1455,145 +1374,45 @@ void QuickWindow::showSettings()
 
 void QuickWindow::syncVaultNow()
 {
-    if (m_resetting || m_authMode != AuthMode::None)
-        return;
-
-    m_intentionallyLocked = false;
-    if (m_itemsWatcher.isRunning() || m_authWatcher.isRunning() || m_prepareWatcher.isRunning())
-        return;
-
-    if (!m_passwordManager->hasSession() || !m_itemsReady) {
-        if (isVisible()) {
-            prepareVault();
-        } else {
-            m_syncing = true;
-            m_silentPreloadRetry = false;
-            prepareVault(false);
-        }
-        return;
-    }
-
-    m_syncing = true;
-    updateFooter();
-    startItemLoad(true, !isVisible());
+    if (m_authMode == AuthMode::None)
+        m_session.sync(!isVisible());
 }
 
 QString QuickWindow::passwordManagerName() const
 {
-    return m_passwordManager ? m_passwordManager->displayName() : QStringLiteral("Bitwarden");
+    return m_session.displayName();
 }
 
 bool QuickWindow::lockVault(QString* errorMessage)
 {
-    m_intentionallyLocked = true;
-    m_preloadRetryTimer.stop();
-    clearVaultCache();
-    const bool locked = m_passwordManager->lock(errorMessage);
-    m_refreshTimer.stop();
-    m_itemsReady = false;
-    m_cachedItems.clear();
-    m_faviconCache.clear();
-    m_pendingFavicons.clear();
-    m_queuedSearchText.clear();
-    m_list->clear();
-    m_list->setVisible(false);
+    const bool locked = m_session.lockAndWait(errorMessage);
     m_search->clear();
     hideAuthPanel();
     setStatus({});
-    updateFooter();
     hide();
     return locked;
 }
 
 bool QuickWindow::logoutVault(QString* errorMessage)
 {
-    m_intentionallyLocked = true;
-    m_preloadRetryTimer.stop();
-    clearVaultCache();
-    const bool loggedOut = m_passwordManager->logout(errorMessage);
-    m_refreshTimer.stop();
-    m_itemsReady = false;
-    m_cachedItems.clear();
-    m_faviconCache.clear();
-    m_pendingFavicons.clear();
-    m_queuedSearchText.clear();
-    m_recentItemIds.clear();
-    m_currentUserEmail.clear();
-    m_currentServerUrl.clear();
-    m_list->clear();
-    m_list->setVisible(false);
     m_search->clear();
     m_authEmail->clear();
-    hideAuthPanel();
-    setBusy(false);
-    setStatus({});
-    updateFooter();
-
-    if (loggedOut) {
-        applySettings();
-        showAuthPanel(AuthMode::Login);
-        moveToConfiguredPosition();
-        show();
-        raise();
-        activateWindow();
-        focusAuthPrimaryInput();
-    }
-
-    return loggedOut;
-}
-
-bool QuickWindow::logoutPasswordManager(const QString& providerId, QString* errorMessage)
-{
-    // The active provider also needs its cached vault and UI torn down.
-    if (m_passwordManager->providerId() == providerId)
-        return logoutVault(errorMessage);
-
-    return m_passwordManager->logoutProvider(providerId, errorMessage);
+    return m_session.logoutAndWait({}, errorMessage);
 }
 
 void QuickWindow::preloadVault()
 {
-    if (m_resetting || m_authMode != AuthMode::None || m_itemsReady) {
-        m_preloadPending = false;
-        return;
-    }
-
-    if (m_prepareWatcher.isRunning() || m_authWatcher.isRunning() || m_itemsWatcher.isRunning()) {
-        m_preloadPending = true;
-        return;
-    }
-
-    m_preloadPending = false;
-    prepareVault(false);
-}
-
-void QuickWindow::continuePendingPreload()
-{
-    if (m_resetting || !m_preloadPending)
-        return;
-
-    QTimer::singleShot(0, this, [this] {
-        if (m_preloadPending)
-            preloadVault();
-    });
-}
-
-void QuickWindow::schedulePreloadRetry(int delayMs)
-{
-    if (m_resetting || m_intentionallyLocked || m_itemsReady || m_authMode != AuthMode::None)
-        return;
-    m_preloadRetryTimer.start(qMax(0, delayMs));
+    if (m_authMode == AuthMode::None)
+        m_session.preload();
 }
 
 void QuickWindow::showQuick()
 {
-    m_intentionallyLocked = false;
-    m_preloadRetryTimer.stop();
     if (isVisible()) {
         const bool focusInside = QApplication::focusWidget()
             && (QApplication::focusWidget() == this || isAncestorOf(QApplication::focusWidget()));
         if (isActiveWindow() || focusInside) {
-            if (m_authMode != AuthMode::None && m_authWatcher.isRunning())
+            if (m_authMode != AuthMode::None && m_session.authenticating())
                 return;
             hide();
             return;
@@ -1608,7 +1427,7 @@ void QuickWindow::showQuick()
         return;
     }
 
-    if (m_authWatcher.isRunning() && m_authMode != AuthMode::None) {
+    if (m_session.authenticating() && m_authMode != AuthMode::None) {
         updateWindowSize();
         moveToConfiguredPosition();
         show();
@@ -1634,7 +1453,7 @@ void QuickWindow::showQuick()
     raise();
     activateWindow();
 
-    if (m_itemsReady && m_passwordManager->hasSession()) {
+    if (m_session.ready()) {
         setBusy(false);
         m_list->setEnabled(true);
         if (restoreSearch)
@@ -1644,15 +1463,7 @@ void QuickWindow::showQuick()
         return;
     }
 
-    if (m_itemsWatcher.isRunning() && m_passwordManager->hasSession()) {
-        m_quietItemLoad = false;
-        setBusy(true, m_passwordManager->activityText(VaultActivity::LoadingItems));
-        m_search->setEnabled(true);
-        m_search->setFocus();
-        return;
-    }
-
-    prepareVault();
+    m_session.prepareOnShow();
 }
 
 void QuickWindow::openSettings()
@@ -1685,13 +1496,17 @@ void QuickWindow::openSettings()
     if (dialog.logoutRequested()) {
         if (m_settingsDialogStateCallback)
             m_settingsDialogStateCallback(false);
-        QString errorMessage;
-        if (!logoutPasswordManager(dialog.logoutPasswordManagerType(), &errorMessage) && !errorMessage.isEmpty()) {
-            QMessageBox::warning(
-                isVisible() ? this : nullptr,
-                PasswordManager::providerInfo(dialog.logoutPasswordManagerType()).logoutFailureTitle,
-                errorMessage);
+        const QString providerId = dialog.logoutPasswordManagerType();
+        if (providerId == m_session.providerId()) {
+            m_search->clear();
+            m_authEmail->clear();
         }
+        m_session.logout(providerId, [this, providerId](bool ok, const QString& error) {
+            if (!ok && !error.isEmpty()) {
+                QMessageBox::warning(isVisible() ? this : nullptr,
+                    PasswordManager::providerInfo(providerId).logoutFailureTitle, error);
+            }
+        });
         return;
     }
 
@@ -1707,49 +1522,21 @@ void QuickWindow::openSettings()
 
 void QuickWindow::resetApplicationData()
 {
-    if (m_resetting)
+    if (m_session.resetting())
         return;
 
-    m_resetting = true;
-    ++m_vaultGeneration;
-    closeDetailWindows();
-    m_refreshTimer.stop();
     m_debounce.stop();
-    m_prepareWatcher.cancel();
-    m_authWatcher.cancel();
-    m_itemsWatcher.cancel();
-
     hideAuthPanel();
     m_search->clear();
-    m_search->setVisible(true);
     m_search->setEnabled(false);
-    m_search->setPlaceholderText(uiText("peekpass 초기화 중...", "Resetting peekpass..."));
-    m_footer->setVisible(false);
+    m_footer->hide();
     setWindowOpacity(1.0);
+    m_session.resetAll();
+    m_search->setPlaceholderText(uiText("peekpass 초기화 중...", "Resetting peekpass..."));
     setBusy(true, uiText("로그아웃 및 로컬 데이터 삭제 중...", "Signing out and clearing local data..."));
     moveToConfiguredPosition();
     show();
     raise();
-
-    const auto activeManager = m_passwordManager;
-    auto* watcher = new QFutureWatcher<void>(this);
-    connect(watcher, &QFutureWatcher<void>::finished, this, [this, watcher] {
-        watcher->deleteLater();
-        AppSettings::resetUserData();
-
-        ++m_clipboardGeneration;
-        if (QClipboard* clipboard = QApplication::clipboard(); clipboard && clipboard->ownsClipboard())
-            clipboard->clear();
-
-        setBusy(false);
-        hide();
-        QTimer::singleShot(0, qApp, [] {
-            QApplication::quit();
-        });
-    });
-    watcher->setFuture(QtConcurrent::run([activeManager] {
-        activeManager->resetAllProviders();
-    }));
 }
 
 void QuickWindow::applyStyle()
@@ -1897,7 +1684,7 @@ void QuickWindow::updateAuthTexts()
 
 VaultAuthDescriptor QuickWindow::currentAuthDescriptor() const
 {
-    return m_passwordManager->authDescriptor(
+    return m_session.authDescriptor(
         m_authMode == AuthMode::Unlock ? VaultAuthStage::Unlock : VaultAuthStage::Login);
 }
 
@@ -1977,8 +1764,8 @@ void QuickWindow::updateFooter()
     addShortcut(1,
         column,
         "Ctrl+R",
-        m_syncing ? uiText("동기화 중...", "Syncing...") : uiText("동기화", "Sync"),
-        m_syncing
+        m_session.syncing() ? uiText("동기화 중...", "Syncing...") : uiText("동기화", "Sync"),
+        m_session.syncing()
             ? (isLightTheme() ? QStringLiteral("#57606a") : QStringLiteral("#aeb4bf"))
             : QString());
 
@@ -2100,7 +1887,6 @@ void QuickWindow::reload()
 
     const QString keyword = m_search->text().trimmed();
     if (keyword.isEmpty()) {
-        m_queuedSearchText.clear();
         m_list->setVisible(false);
         m_list->clear();
         m_list->setFixedHeight(0);
@@ -2108,7 +1894,7 @@ void QuickWindow::reload()
         m_list->setMaximumHeight(0);
         setStatus({});
         updateFooter();
-        if (!m_prepareWatcher.isRunning() && !m_authWatcher.isRunning())
+        if (!m_session.working())
             setBusy(false);
         updateWindowSize();
         return;
@@ -2119,13 +1905,11 @@ void QuickWindow::reload()
 
 void QuickWindow::startSearch(const QString& keyword)
 {
-    if (!m_itemsReady) {
-        m_queuedSearchText = keyword;
-        startItemLoad();
+    if (!m_session.ready()) {
+        m_session.prepareOnShow();
         return;
     }
 
-    m_queuedSearchText.clear();
     setBusy(false);
 
     const QVector<VaultItem> items = filterCachedItems(keyword);
@@ -2151,7 +1935,6 @@ void QuickWindow::startSearch(const QString& keyword)
             auto* row = new QListWidgetItem(displayName(item));
             row->setSizeHint(QSize(0, resultRowHeight()));
             row->setData(ItemIdRole, item.id);
-            row->setData(UsernameRole, item.username);
             row->setData(FaviconHostRole, faviconHostForItem(item));
             if (AppSettings::showResultIcons()) {
                 row->setIcon(makeResultIcon(item));
@@ -2186,116 +1969,6 @@ void QuickWindow::startSearch(const QString& keyword)
     updateWindowSize();
 }
 
-void QuickWindow::startItemLoad(bool forceRefresh, bool quiet)
-{
-    if ((!forceRefresh && m_itemsReady) || m_itemsWatcher.isRunning())
-        return;
-
-    m_quietItemLoad = quiet;
-    if (!quiet)
-        setBusy(true, m_passwordManager->activityText(forceRefresh ? VaultActivity::Syncing : VaultActivity::LoadingItems));
-
-    const quint64 generation = m_vaultGeneration;
-    const auto manager = m_passwordManager;
-    m_itemsWatcher.setFuture(QtConcurrent::run([manager, forceRefresh, generation] {
-        ItemsResult result;
-        result.generation = generation;
-        if (manager->statusInfo(&result.errorMessage).status != VaultStatus::Unlocked) {
-            if (result.errorMessage.isEmpty())
-                result.errorMessage = uiText("보관함 세션이 잠겨 있거나 로그아웃되었습니다.", "Vault session is locked or signed out.");
-            return result;
-        }
-        if (forceRefresh) {
-            QString syncError;
-            if (!manager->sync(&syncError)) {
-                result.errorMessage = syncError;
-                return result;
-            }
-        }
-        result.items = manager->listItems(&result.errorMessage);
-        return result;
-    }));
-}
-
-void QuickWindow::handleItemsFinished()
-{
-    if (m_resetting) {
-        const QSignalBlocker blocker(m_itemsWatcher);
-        m_itemsWatcher.setFuture(QFuture<ItemsResult>{});
-        return;
-    }
-
-    if (m_itemsWatcher.future().resultCount() == 0)
-        return;
-
-    ItemsResult result = m_itemsWatcher.result();
-    {
-        const QSignalBlocker blocker(m_itemsWatcher);
-        m_itemsWatcher.setFuture(QFuture<ItemsResult>{});
-    }
-    const bool quiet = m_quietItemLoad;
-    m_quietItemLoad = false;
-    const bool wasSyncing = m_syncing;
-    m_syncing = false;
-    if (!quiet)
-        setBusy(false);
-
-    if (result.generation != m_vaultGeneration) {
-        for (VaultItem& item : result.items)
-            item.scrub();
-        updateFooter();
-        return;
-    }
-
-    if (!m_passwordManager->hasSession() || !result.errorMessage.isEmpty()) {
-        for (VaultItem& item : result.items)
-            item.scrub();
-        clearVaultCache();
-        if (quiet && !m_intentionallyLocked && m_authMode == AuthMode::None)
-            schedulePreloadRetry(30000);
-        if (!quiet) {
-            setStatus(result.errorMessage);
-            updateWindowSize();
-        } else if (wasSyncing && m_notificationCallback && !result.errorMessage.isEmpty()) {
-            m_notificationCallback(result.errorMessage);
-        }
-        updateFooter();
-        return;
-    }
-
-    m_preloadRetryTimer.stop();
-    m_silentPreloadRetry = false;
-    for (VaultItem& item : m_cachedItems)
-        item.scrub();
-    m_cachedItems = std::move(result.items);
-    m_itemsReady = true;
-    updateAutoSyncTimer();
-
-    const QString keyword = m_search ? m_search->text().trimmed() : QString();
-    if (!keyword.isEmpty() && (isVisible() || !quiet))
-        startSearch(keyword);
-    else if (!quiet)
-        setStatus({});
-
-    if (wasSyncing) {
-        if (isVisible()) {
-            const QString syncCompleteText = uiText("동기화 완료", "Sync complete");
-            setStatus(syncCompleteText);
-            QTimer::singleShot(1400, this, [this, syncCompleteText] {
-                if (!m_itemsWatcher.isRunning()
-                    && ((m_status && m_status->text() == syncCompleteText)
-                        || (m_search && m_search->text().trimmed().isEmpty()
-                            && m_search->placeholderText() == syncCompleteText))) {
-                    setStatus({});
-                }
-            });
-        } else if (m_notificationCallback) {
-            m_notificationCallback(uiText("보관함 동기화를 완료했습니다.", "Vault sync complete."));
-        }
-    }
-    updateFooter();
-}
-
 QVector<VaultItem> QuickWindow::filterCachedItems(const QString& keyword) const
 {
     QVector<VaultItem> filtered;
@@ -2304,7 +1977,7 @@ QVector<VaultItem> QuickWindow::filterCachedItems(const QString& keyword) const
         return filtered;
 
     const QStringList parts = needle.split(QRegularExpression(QStringLiteral("\\s+")), Qt::SkipEmptyParts);
-    for (const VaultItem& item : m_cachedItems) {
+    for (const VaultItem& item : m_session.items()) {
         const QString haystack = itemSearchText(item);
         bool matched = true;
         for (const QString& part : parts) {
@@ -2347,7 +2020,7 @@ void QuickWindow::restorePreservedSearch()
     m_search->setText(preservedText);
     m_search->setFocus();
 
-    if (m_itemsReady) {
+    if (m_session.ready()) {
         startSearch(preservedText);
         selectItemById(preservedItemId);
     }
@@ -2399,32 +2072,6 @@ int QuickWindow::recentItemRank(const QString& itemId) const
     return index < 0 ? 100000 : index;
 }
 
-const VaultItem* QuickWindow::cachedItemById(const QString& itemId) const
-{
-    for (const VaultItem& item : m_cachedItems) {
-        if (item.id == itemId)
-            return &item;
-    }
-    return nullptr;
-}
-
-QString QuickWindow::totpCodeForItem(const QString& itemId, QString* errorMessage) const
-{
-    const VaultItem* cached = cachedItemById(itemId);
-    if (cached) {
-        if (cached->totp.isEmpty()) {
-            if (errorMessage)
-                *errorMessage = uiText("이 항목에는 TOTP가 없습니다.", "This item has no TOTP.");
-            return {};
-        }
-        const QString code = TotpGenerator::generateTotpCode(cached->totp, errorMessage);
-        if (!code.isEmpty())
-            return code;
-    }
-
-    return m_passwordManager->getTotp(itemId, errorMessage);
-}
-
 void QuickWindow::selectItemById(const QString& itemId)
 {
     if (itemId.isEmpty() || !m_list)
@@ -2457,196 +2104,6 @@ void QuickWindow::moveSelection(int delta)
 
     m_list->setCurrentRow(row);
     m_list->scrollToItem(m_list->currentItem());
-}
-
-void QuickWindow::prepareVault(bool interactive)
-{
-    const auto preparingText = [this]() {
-        return m_passwordManager->activityText(VaultActivity::Preparing);
-    };
-
-    if (m_prepareWatcher.isRunning() || m_authWatcher.isRunning()) {
-        if (interactive) {
-            m_preloadingVault = false;
-            m_retryInteractivePrepare = m_prepareWatcher.isRunning();
-            setBusy(true, preparingText());
-            moveToConfiguredPosition();
-            m_search->setEnabled(false);
-        }
-        return;
-    }
-
-    m_retryInteractivePrepare = false;
-    m_backgroundSessionCheck = !interactive && m_itemsReady;
-    m_preloadingVault = !interactive;
-    if (!m_backgroundSessionCheck)
-        m_list->setEnabled(false);
-    if (interactive) {
-        setBusy(true, preparingText());
-        moveToConfiguredPosition();
-        m_search->setEnabled(false);
-    }
-
-    const quint64 generation = m_vaultGeneration;
-    const auto manager = m_passwordManager;
-    const bool skipAvailabilityCheck = m_itemsReady;
-    m_prepareWatcher.setFuture(QtConcurrent::run([manager, generation, skipAvailabilityCheck] {
-        PrepareResult result;
-        result.generation = generation;
-        QString errorMessage;
-
-        if (skipAvailabilityCheck) {
-            result.available = true;
-        } else {
-            result.available = manager->isAvailable(&errorMessage);
-            if (!result.available) {
-                result.errorMessage = errorMessage;
-                return result;
-            }
-        }
-
-        result.statusInfo = manager->statusInfo(&errorMessage);
-        result.errorMessage = errorMessage;
-        return result;
-    }));
-}
-
-void QuickWindow::handlePrepareFinished()
-{
-    if (m_resetting)
-        return;
-
-    const PrepareResult result = m_prepareWatcher.result();
-    const bool preloading = m_preloadingVault;
-    const bool background = m_backgroundSessionCheck;
-    const bool silentRetry = m_silentPreloadRetry;
-    const bool retryInteractive = m_retryInteractivePrepare;
-    m_preloadingVault = false;
-    m_silentPreloadRetry = false;
-    m_retryInteractivePrepare = false;
-
-    if (!preloading)
-        setBusy(false);
-
-    if (result.generation != m_vaultGeneration) {
-        if (retryInteractive)
-            prepareVault(true);
-        return;
-    }
-    m_list->setEnabled(true);
-
-    if (!result.available || result.statusInfo.status != VaultStatus::Unlocked) {
-        clearVaultCache();
-        if (result.statusInfo.status == VaultStatus::Unauthenticated
-            || result.statusInfo.status == VaultStatus::Locked) {
-            m_passwordManager->clearSession();
-        }
-    }
-
-    if (!result.available) {
-        m_syncing = false;
-        m_currentUserEmail.clear();
-        m_currentServerUrl.clear();
-        if (silentRetry && !isVisible()) {
-            schedulePreloadRetry(30000);
-            return;
-        }
-        if (background && !isVisible())
-            return;
-        if (preloading && !background) {
-            showStartupAuthPanel(AuthMode::Login);
-        } else {
-            showAuthPanel(AuthMode::Login);
-        }
-        if (!result.errorMessage.isEmpty())
-            m_authNote->setText(m_authNote->text() + QStringLiteral("\n\n") + result.errorMessage);
-        setStatus({});
-        updateWindowSize();
-        return;
-    }
-
-    if ((!m_currentUserEmail.isEmpty() && m_currentUserEmail != result.statusInfo.userEmail)
-        || (!m_currentServerUrl.isEmpty() && m_currentServerUrl != result.statusInfo.serverUrl))
-        clearVaultCache();
-    m_currentUserEmail = result.statusInfo.userEmail;
-    m_currentServerUrl = result.statusInfo.serverUrl;
-
-    switch (result.statusInfo.status) {
-    case VaultStatus::Unauthenticated:
-        m_syncing = false;
-        if ((silentRetry || background) && !isVisible())
-            return;
-        if (preloading && !background) {
-            showStartupAuthPanel(AuthMode::Login);
-            return;
-        }
-
-        showAuthPanel(AuthMode::Login);
-        return;
-    case VaultStatus::Locked:
-        m_syncing = false;
-        if ((silentRetry || background) && !isVisible())
-            return;
-        if (preloading && !background) {
-            showStartupAuthPanel(AuthMode::Unlock);
-            return;
-        }
-
-        showAuthPanel(AuthMode::Unlock);
-        return;
-    case VaultStatus::Unlocked:
-        m_preloadRetryTimer.stop();
-        if (m_itemsReady) {
-            const bool detailWindowActive = QApplication::activeWindow()
-                && QApplication::activeWindow()->property("peekpassDetailWindow").toBool();
-            if (!preloading) {
-                hideAuthPanel();
-                m_search->setEnabled(true);
-                if (shouldRestorePreservedSearch())
-                    restorePreservedSearch();
-                else if (!m_search->text().trimmed().isEmpty())
-                    startSearch(m_search->text());
-                if (!detailWindowActive)
-                    m_search->setFocus();
-            }
-            QVector<std::function<void()>> actions = std::move(m_pendingVaultActions);
-            m_pendingVaultActions.clear();
-            for (const auto& action : actions) {
-                if (action) {
-                    m_executingVerifiedAction = true;
-                    action();
-                    m_executingVerifiedAction = false;
-                }
-            }
-            return;
-        }
-        m_pendingVaultActions.clear();
-        if (preloading) {
-            startItemLoad(m_syncing, true);
-            return;
-        }
-
-        hideAuthPanel();
-        m_search->setEnabled(true);
-        m_search->setPlaceholderText(uiText("비밀번호 검색", "Password search"));
-        setStatus({});
-        m_search->setFocus();
-        startItemLoad(m_syncing, false);
-        return;
-    case VaultStatus::Unknown:
-        m_syncing = false;
-        if (preloading) {
-            schedulePreloadRetry(30000);
-            return;
-        }
-
-        hideAuthPanel();
-        m_search->setEnabled(false);
-        setStatus(result.errorMessage.isEmpty()
-                ? m_passwordManager->activityText(VaultActivity::StatusUnavailable)
-                : result.errorMessage);
-        return;
-    }
 }
 
 void QuickWindow::focusAuthPrimaryInput()
@@ -2706,9 +2163,9 @@ void QuickWindow::showAuthPanel(AuthMode mode)
     const bool authVisible = mode != AuthMode::None;
     const VaultAuthDescriptor auth = currentAuthDescriptor();
     const bool customServer = m_authServer->currentData().toString() == "custom";
-    const QString accountText = m_currentUserEmail.isEmpty()
+    const QString accountText = m_session.userEmail().isEmpty()
         ? uiText("로그인된 계정", "Signed-in account")
-        : m_currentUserEmail;
+        : m_session.userEmail();
 
     m_authAccount->setText(accountText);
     m_authPasswordManagerLabel->setVisible(authVisible && auth.showsProviderSelector);
@@ -2828,33 +2285,8 @@ void QuickWindow::setAuthInputsEnabled(bool enabled)
 
 void QuickWindow::syncVault()
 {
-    if (m_authMode != AuthMode::None)
-        return;
-
-    if (m_itemsWatcher.isRunning() || m_authWatcher.isRunning() || m_prepareWatcher.isRunning())
-        return;
-
-    if (!m_passwordManager->hasSession()) {
-        setStatus(m_passwordManager->activityText(VaultActivity::SessionRequired));
-        prepareVault();
-        return;
-    }
-
-    m_syncing = true;
-    updateFooter();
-    startItemLoad(true, false);
-}
-
-void QuickWindow::updateAutoSyncTimer()
-{
-    const int minutes = AppSettings::autoSyncIntervalMinutes();
-    if (minutes <= 0 || !m_passwordManager->hasSession() || !m_itemsReady) {
-        m_refreshTimer.stop();
-        return;
-    }
-
-    m_refreshTimer.setInterval(minutes * 60 * 1000);
-    m_refreshTimer.start();
+    if (m_authMode == AuthMode::None)
+        m_session.sync();
 }
 
 void QuickWindow::requestFaviconForRow(QListWidgetItem* row, const VaultItem& item)
@@ -2919,7 +2351,7 @@ void QuickWindow::handleFaviconFinished(QNetworkReply* reply)
 
     m_pendingFavicons.remove(host);
 
-    if (!m_passwordManager->hasSession()) {
+    if (!m_session.ready()) {
         reply->deleteLater();
         return;
     }
@@ -2956,7 +2388,7 @@ void QuickWindow::applyFaviconToVisibleRows(const QString& host, const QIcon& ic
 
 void QuickWindow::scheduleFocusLossCheck()
 {
-    if (m_resetting || !AppSettings::closeOnFocusLoss() || !isVisible() || m_authMode != AuthMode::None)
+    if (m_session.resetting() || !AppSettings::closeOnFocusLoss() || !isVisible() || m_authMode != AuthMode::None)
         return;
 
     QTimer::singleShot(0, this, [this] {
@@ -2969,7 +2401,7 @@ void QuickWindow::scheduleFocusLossCheck()
 
 void QuickWindow::hideIfFocusLost()
 {
-    if (m_resetting || !AppSettings::closeOnFocusLoss() || !isVisible() || m_authMode != AuthMode::None)
+    if (m_session.resetting() || !AppSettings::closeOnFocusLoss() || !isVisible() || m_authMode != AuthMode::None)
         return;
 
     if (QApplication::activeModalWidget() || QApplication::activePopupWidget())
@@ -2997,12 +2429,12 @@ void QuickWindow::hideIfFocusLost()
 
 void QuickWindow::submitAuth()
 {
-    if (m_authMode == AuthMode::None || m_authWatcher.isRunning())
+    if (m_authMode == AuthMode::None || m_session.authenticating())
         return;
 
     const VaultAuthDescriptor auth = currentAuthDescriptor();
     if (auth.submitVerifiesOnly()) {
-        prepareVault(true);
+        m_session.refresh();
         return;
     }
 
@@ -3027,261 +2459,49 @@ void QuickWindow::submitAuth()
         AppSettings::setCustomBitwardenServerUrl(m_authCustomServer->text());
     }
 
-    setAuthInputsEnabled(false);
-    setBusy(true, m_passwordManager->activityText(loginMode ? VaultActivity::LoggingIn : VaultActivity::Unlocking));
-
-    const quint64 generation = m_vaultGeneration;
-    const auto manager = m_passwordManager;
-    m_authWatcher.setFuture(QtConcurrent::run([manager, loginMode, serverUrl, email, password, method, code, generation] {
-        AuthResult result;
-        result.generation = generation;
-        result.loginMode = loginMode;
-        QString errorMessage;
-
-        if (loginMode) {
-            VaultCredentials credentials;
-            credentials.serverUrl = serverUrl;
-            credentials.email = email;
-            credentials.password = password;
-            credentials.twoFactorMethod = method;
-            credentials.twoFactorCode = code;
-            result.ok = manager->loginWithCredentials(credentials, &errorMessage);
-            credentials.password.fill(QChar('\0'));
-        } else {
-            result.ok = manager->unlockWithPassword(password, &errorMessage);
-        }
-
-        result.errorMessage = errorMessage;
-        return result;
-    }));
+    if (loginMode)
+        m_session.login({serverUrl, email, password, method, code});
+    else
+        m_session.unlock(password);
 
     password.fill(QChar('\0'));
 }
 
-void QuickWindow::handleAuthFinished()
-{
-    if (m_resetting)
-        return;
-
-    const AuthResult result = m_authWatcher.result();
-    setBusy(false);
-    setAuthInputsEnabled(true);
-    updateAuthTexts();
-    m_authPassword->clear();
-
-    if (result.generation != m_vaultGeneration)
-        return;
-
-    if (!result.ok) {
-        setStatus(result.errorMessage);
-        focusAuthPrimaryInput();
-        return;
-    }
-
-    ++m_vaultGeneration;
-    m_intentionallyLocked = false;
-    m_preloadRetryTimer.stop();
-    m_authCode->clear();
-    m_itemsReady = false;
-    for (VaultItem& item : m_cachedItems)
-        item.scrub();
-    m_cachedItems.clear();
-    m_refreshTimer.stop();
-    m_queuedSearchText.clear();
-    hideAuthPanel();
-    m_search->setEnabled(true);
-    m_search->setPlaceholderText(uiText("비밀번호 검색", "Password search"));
-    setStatus({});
-    m_search->setFocus();
-    startItemLoad();
-}
-
 void QuickWindow::copyPassword(QListWidgetItem* item)
 {
-    if (!item)
-        return;
-
-    const QString itemId = item->data(ItemIdRole).toString();
-    if (itemId.isEmpty())
-        return;
-
-    if (!m_executingVerifiedAction) {
-        verifyVaultAction([this, itemId] {
-            for (int row = 0; row < m_list->count(); ++row) {
-                if (m_list->item(row)->data(ItemIdRole).toString() == itemId) {
-                    copyPassword(m_list->item(row));
-                    return;
-                }
-            }
-            if (const VaultItem* cachedItem = cachedItemById(itemId)) {
-                if (!cachedItem->password.isEmpty()) {
-                    recordRecentItem(itemId);
-                    copyTextAndHide(
-                        cachedItem->password,
-                        true,
-                        uiText("비밀번호를 복사했습니다. (30초 후 자동 삭제)", "Password copied. (Clears in 30s)"));
-                }
-            }
-        });
-        return;
-    }
-
-    QString errorMessage;
-    QString password;
-    if (const VaultItem* cachedItem = cachedItemById(itemId)) {
-        password = cachedItem->password;
-        if (password.isEmpty()) {
-            setStatus(uiText("이 항목에는 비밀번호가 없습니다.", "This item has no password."));
-            return;
-        }
-    } else {
-        password = m_passwordManager->getPassword(itemId, &errorMessage);
-    }
-
-    if (!errorMessage.isEmpty()) {
-        scrubSecretString(password);
-        setStatus(errorMessage);
-        return;
-    }
-
-    if (!password.isEmpty()) {
-        recordRecentItem(itemId);
-        copyTextAndHide(
-            password,
-            true,
-            uiText("비밀번호를 복사했습니다. (30초 후 자동 삭제)", "Password copied. (Clears in 30s)"));
-        scrubSecretString(password);
-    }
+    copyItem(item, ItemAction::Field::Password, uiText("비밀번호를 복사했습니다. (30초 후 자동 삭제)", "Password copied. (Clears in 30s)"));
 }
 
 void QuickWindow::copyUsername(QListWidgetItem* item)
 {
-    if (!item)
-        return;
-
-    const QString itemId = item->data(ItemIdRole).toString();
-    if (itemId.isEmpty())
-        return;
-
-    if (!m_executingVerifiedAction) {
-        const QString cachedUsernameFallback = item->data(UsernameRole).toString();
-        verifyVaultAction([this, itemId, cachedUsernameFallback] {
-            for (int row = 0; row < m_list->count(); ++row) {
-                if (m_list->item(row)->data(ItemIdRole).toString() == itemId) {
-                    copyUsername(m_list->item(row));
-                    return;
-                }
-            }
-            if (const VaultItem* cachedItem = cachedItemById(itemId)) {
-                const PrimaryCopyValue primary = primaryCopyValue(*cachedItem);
-                if (!primary.text.isEmpty()) {
-                    recordRecentItem(itemId);
-                    copyTextAndHide(
-                        primary.text,
-                        primary.sensitive,
-                        primary.sensitive
-                            ? uiText("항목 값을 복사했습니다. (30초 후 자동 삭제)", "Value copied. (Clears in 30s)")
-                            : uiText("사용자 이름을 복사했습니다.", "Username copied."));
-                    return;
-                }
-            }
-            if (!cachedUsernameFallback.isEmpty()) {
-                recordRecentItem(itemId);
-                copyTextAndHide(cachedUsernameFallback, false, uiText("사용자 이름을 복사했습니다.", "Username copied."));
-            }
-        });
-        return;
-    }
-
-    if (const VaultItem* cachedItem = cachedItemById(itemId)) {
-        const PrimaryCopyValue primary = primaryCopyValue(*cachedItem);
-        if (!primary.text.isEmpty()) {
-            recordRecentItem(itemId);
-            copyTextAndHide(
-                primary.text,
-                primary.sensitive,
-                primary.sensitive
-                    ? uiText("항목 값을 복사했습니다. (30초 후 자동 삭제)", "Value copied. (Clears in 30s)")
-                    : uiText("사용자 이름을 복사했습니다.", "Username copied."));
-            return;
-        }
-        setStatus(uiText("이 항목에는 사용자 이름이 없습니다.", "This item has no username."));
-        return;
-    }
-
-    const QString cachedUsername = item->data(UsernameRole).toString();
-    if (!cachedUsername.isEmpty()) {
-        recordRecentItem(itemId);
-        copyTextAndHide(cachedUsername, false, uiText("사용자 이름을 복사했습니다.", "Username copied."));
-        return;
-    }
-
-    QString errorMessage;
-    QString username = m_passwordManager->getUsername(itemId, &errorMessage);
-
-    if (!errorMessage.isEmpty()) {
-        setStatus(errorMessage);
-        return;
-    }
-
-    if (username.isEmpty())
-        username = item->data(UsernameRole).toString();
-
-    if (!username.isEmpty()) {
-        recordRecentItem(itemId);
-        copyTextAndHide(username, false, uiText("사용자 이름을 복사했습니다.", "Username copied."));
-    }
+    copyItem(item, ItemAction::Field::Username, uiText("사용자 이름을 복사했습니다.", "Username copied."));
 }
 
 void QuickWindow::copyTotp(QListWidgetItem* item)
 {
-    if (!item)
+    copyItem(item, ItemAction::Field::Totp, uiText("TOTP 코드를 복사했습니다. (30초 후 자동 삭제)", "TOTP code copied. (Clears in 30s)"));
+}
+
+void QuickWindow::copyItem(QListWidgetItem* row, ItemAction::Field field, const QString& message)
+{
+    if (!row)
         return;
-
-    const QString itemId = item->data(ItemIdRole).toString();
-    if (itemId.isEmpty())
+    const QString id = row->data(ItemIdRole).toString();
+    if (id.isEmpty())
         return;
-
-    if (!m_executingVerifiedAction) {
-        verifyVaultAction([this, itemId] {
-            for (int row = 0; row < m_list->count(); ++row) {
-                if (m_list->item(row)->data(ItemIdRole).toString() == itemId) {
-                    copyTotp(m_list->item(row));
-                    return;
-                }
-            }
-            QString errorMessage;
-            const QString totp = totpCodeForItem(itemId, &errorMessage);
-            if (!errorMessage.isEmpty()) {
-                setStatus(errorMessage);
-                return;
-            }
-            if (!totp.isEmpty()) {
-                recordRecentItem(itemId);
-                copyTextAndHide(
-                    totp,
-                    true,
-                    uiText("TOTP 코드를 복사했습니다. (30초 후 자동 삭제)", "TOTP code copied. (Clears in 30s)"));
-            }
-        });
-        return;
-    }
-
-    QString errorMessage;
-    const QString totp = totpCodeForItem(itemId, &errorMessage);
-
-    if (!errorMessage.isEmpty()) {
-        setStatus(errorMessage);
-        return;
-    }
-
-    if (!totp.isEmpty()) {
-        recordRecentItem(itemId);
-        copyTextAndHide(
-            totp,
-            true,
-            uiText("TOTP 코드를 복사했습니다. (30초 후 자동 삭제)", "TOTP code copied. (Clears in 30s)"));
-    }
+    m_actions.execute({id, field, {}, true, true}, [this, id, field, message](const ItemAction::Result& result) {
+        if (result.outcome != ItemAction::Outcome::Succeeded) {
+            if (!result.error.isEmpty())
+                setStatus(result.error);
+            return;
+        }
+        recordRecentItem(id);
+        preserveSearchState();
+        hide();
+        if (AppSettings::notifyOnCopyEnabled() && m_notificationCallback)
+            m_notificationCallback(field == ItemAction::Field::Username && result.sensitive
+                ? uiText("항목 값을 복사했습니다. (30초 후 자동 삭제)", "Value copied. (Clears in 30s)") : message);
+    });
 }
 
 void QuickWindow::openItemWebsite(QListWidgetItem* item)
@@ -3290,7 +2510,7 @@ void QuickWindow::openItemWebsite(QListWidgetItem* item)
         return;
 
     const QString itemId = item->data(ItemIdRole).toString();
-    const VaultItem* cached = cachedItemById(itemId);
+    const VaultItem* cached = m_session.item(itemId);
     if (!cached)
         return;
 
@@ -3317,21 +2537,24 @@ void QuickWindow::showItemDetails(QListWidgetItem* item)
     const QString itemId = item->data(ItemIdRole).toString();
     if (itemId.isEmpty())
         return;
-    if (!m_executingVerifiedAction) {
-        verifyVaultAction([this, itemId] {
-            for (int row = 0; row < m_list->count(); ++row) {
-                if (m_list->item(row)->data(ItemIdRole).toString() == itemId) {
-                    showItemDetails(m_list->item(row));
-                    break;
-                }
-            }
+    const QString title = item->text();
+    const QIcon icon = item->icon();
+    m_actions.execute({itemId, ItemAction::Field::DetailItem, {}, false, true},
+        [this, title, icon](const ItemAction::Result& result) {
+            if (result.outcome == ItemAction::Outcome::Succeeded)
+                openDetailDialog(result.item, title, icon);
+            else if (!result.error.isEmpty())
+                setStatus(result.error);
         });
-        return;
-    }
+}
+
+void QuickWindow::openDetailDialog(const VaultItem& details, const QString& title, const QIcon& icon)
+{
+    const QString& itemId = details.id;
     recordRecentItem(itemId);
 
     for (QWidget* widget : QApplication::topLevelWidgets()) {
-        if (widget && widget->property("peekpassDetailWindow").toBool()
+        if (widget && widget->isVisible() && widget->property("peekpassDetailWindow").toBool()
             && widget->property("peekpassItemId").toString() == itemId) {
             widget->show();
             widget->raise();
@@ -3340,67 +2563,8 @@ void QuickWindow::showItemDetails(QListWidgetItem* item)
         }
     }
 
-    const QString fallbackTitle = item->text();
-    const quint64 generation = m_vaultGeneration;
-    const VaultItem* cachedItem = cachedItemById(itemId);
-    const bool hasCachedDetails = cachedItem != nullptr;
-    const VaultItem cachedDetails = hasCachedDetails ? *cachedItem : VaultItem();
-    const QIcon itemIcon = !item->icon().isNull()
-        ? item->icon()
-        : (cachedItem ? makeResultIcon(*cachedItem) : QIcon());
-
-    struct DetailsResult
-    {
-        quint64 generation = 0;
-        VaultItem details;
-        QString errorMessage;
-    };
-
-    auto* dialog = new ItemDetailDialog(
-        itemId,
-        fallbackTitle,
-        itemIcon,
-        [this](const QString& text, bool sensitive) {
-            copyToClipboard(text, sensitive);
-        },
-        [this](const QString& id, QString* errorMessage) {
-            return totpCodeForItem(id, errorMessage);
-        },
-        nullptr);
-
-    auto* watcher = new QFutureWatcher<DetailsResult>(dialog);
-    QObject::connect(watcher, &QFutureWatcher<DetailsResult>::finished, dialog,
-        [watcher, dialog, this] {
-            const DetailsResult result = watcher->result();
-
-            if (result.generation != m_vaultGeneration || !m_passwordManager->hasSession()) {
-                watcher->deleteLater();
-                dialog->close();
-                return;
-            }
-
-            if (!result.errorMessage.isEmpty()) {
-                dialog->setError(result.errorMessage);
-                watcher->deleteLater();
-                return;
-            }
-
-            dialog->setDetails(result.details);
-            watcher->deleteLater();
-        });
-
-    const auto manager = m_passwordManager;
-    watcher->setFuture(QtConcurrent::run([manager, itemId, hasCachedDetails, cachedDetails, generation] {
-        DetailsResult result;
-        result.generation = generation;
-        if (hasCachedDetails) {
-            result.details = cachedDetails;
-            return result;
-        }
-
-        result.details = manager->getItem(itemId, &result.errorMessage);
-        return result;
-    }));
+    auto* dialog = new ItemDetailDialog(itemId, title, icon, &m_actions);
+    dialog->setDetails(details);
 
     QScreen* screen = QGuiApplication::screenAt(frameGeometry().center());
     if (!screen)
@@ -3433,72 +2597,6 @@ void QuickWindow::closeDetailWindows()
         if (widget && widget->property("peekpassDetailWindow").toBool())
             widget->close();
     }
-}
-
-void QuickWindow::copyToClipboard(const QString& text, bool sensitive)
-{
-    if (text.isEmpty())
-        return;
-    if (!m_executingVerifiedAction) {
-        verifyVaultAction([this, text, sensitive] { copyToClipboard(text, sensitive); });
-        return;
-    }
-
-    QClipboard* clipboard = QApplication::clipboard();
-    if (!clipboard)
-        return;
-
-    auto* mimeData = new QMimeData;
-    mimeData->setText(text);
-
-#ifdef Q_OS_WIN
-    if (sensitive) {
-        const QByteArray disabledFlag(sizeof(quint32), '\0');
-        mimeData->setData(
-            QStringLiteral("application/x-qt-windows-mime;value=\"CanIncludeInClipboardHistory\""),
-            disabledFlag);
-        mimeData->setData(
-            QStringLiteral("application/x-qt-windows-mime;value=\"CanUploadToCloudClipboard\""),
-            disabledFlag);
-    }
-#endif
-
-    clipboard->setMimeData(mimeData);
-    const quint64 clipboardGeneration = ++m_clipboardGeneration;
-    const QByteArray expectedHash = QCryptographicHash::hash(text.toUtf8(), QCryptographicHash::Sha256);
-    m_lastCopiedClipboardHash = expectedHash;
-
-    if (!sensitive)
-        return;
-
-    QTimer::singleShot(30000, this, [this, clipboardGeneration, expectedHash] {
-        QClipboard* currentClipboard = QApplication::clipboard();
-        if (!currentClipboard || clipboardGeneration != m_clipboardGeneration)
-            return;
-
-        const QByteArray currentHash = QCryptographicHash::hash(
-            currentClipboard->text().toUtf8(),
-            QCryptographicHash::Sha256);
-        if (currentHash == expectedHash) {
-            currentClipboard->clear();
-            m_lastCopiedClipboardHash.clear();
-        }
-    });
-}
-
-void QuickWindow::copyTextAndHide(const QString& text, bool sensitive, const QString& notificationMessage)
-{
-    if (!m_executingVerifiedAction) {
-        verifyVaultAction([this, text, sensitive, notificationMessage] {
-            copyTextAndHide(text, sensitive, notificationMessage);
-        });
-        return;
-    }
-    preserveSearchState();
-    copyToClipboard(text, sensitive);
-    hide();
-    if (AppSettings::notifyOnCopyEnabled() && m_notificationCallback && !notificationMessage.isEmpty())
-        m_notificationCallback(notificationMessage);
 }
 
 void QuickWindow::setStatus(const QString& message)

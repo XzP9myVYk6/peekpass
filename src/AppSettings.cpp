@@ -6,6 +6,7 @@
 #include <QDir>
 #include <QFileInfo>
 #include <QFontDatabase>
+#include <QKeySequence>
 #include <QSettings>
 #include <QStringList>
 

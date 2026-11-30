@@ -10,7 +10,7 @@
 #include <memory>
 
 // Observable, mutable state behind a FakeVaultProvider. Shared so tests can inspect it
-// after the provider has been moved into a PasswordManager (or a future VaultSession).
+// after the provider has been moved into a PasswordManager (or VaultSession).
 struct FakeVaultState
 {
     mutable QMutex mutex;
@@ -25,11 +25,15 @@ struct FakeVaultState
     QString expectedPassword = QStringLiteral("fake-master");
     bool externalLoginSupported = false;
     QString syncError;
+    QString listError;
     // Every item, including trashed ones (non-empty deletedDate).
     QVector<VaultItem> items;
     QHash<QString, QString> totpCodes;
 
     // Recorded interactions.
+    int statusCount = 0;
+    int listCount = 0;
+    int totpCount = 0;
     int reloadCount = 0;
     int clearSessionCount = 0;
     int clearStoredSessionCount = 0;
@@ -96,6 +100,7 @@ public:
     {
         QMutexLocker<QMutex> locker(&m_state->mutex);
         setError(errorMessage, {});
+        ++m_state->statusCount;
         VaultStatusInfo info;
         info.status = m_state->status;
         if (m_state->status != VaultStatus::Unauthenticated) {
@@ -183,9 +188,14 @@ public:
     QVector<VaultItem> listItems(QString* errorMessage = nullptr) const override
     {
         QMutexLocker<QMutex> locker(&m_state->mutex);
+        ++m_state->listCount;
         QVector<VaultItem> result;
         if (!requireUnlocked(errorMessage))
             return result;
+        if (!m_state->listError.isEmpty()) {
+            setError(errorMessage, m_state->listError);
+            return result;
+        }
         for (const VaultItem& item : m_state->items) {
             if (!item.deletedDate.isEmpty())
                 continue;
@@ -212,6 +222,7 @@ public:
         QMutexLocker<QMutex> locker(&m_state->mutex);
         if (!requireUnlocked(errorMessage))
             return {};
+        ++m_state->totpCount;
         const auto code = m_state->totpCodes.constFind(itemId);
         if (code == m_state->totpCodes.constEnd()) {
             setError(errorMessage, QStringLiteral("item has no TOTP"));

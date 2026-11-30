@@ -1,7 +1,8 @@
 #pragma once
 
-#include <QKeySequence>
 #include <QString>
+
+class QKeySequence;
 
 class AppSettings
 {
