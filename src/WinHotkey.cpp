@@ -197,16 +197,20 @@ bool WinHotkey::isSupportedHotkey(const QKeySequence& sequence, QString* errorMe
         return false;
     }
 
-#ifdef Q_OS_WIN
     const QKeyCombination combination = sequence[0];
     const Qt::KeyboardModifiers keyboardModifiers = combination.keyboardModifiers();
-    const UINT virtualKey = toVirtualKey(combination.key());
     const bool hasModifier = keyboardModifiers.testFlag(Qt::ControlModifier)
         || keyboardModifiers.testFlag(Qt::ShiftModifier)
         || keyboardModifiers.testFlag(Qt::AltModifier)
         || keyboardModifiers.testFlag(Qt::MetaModifier);
 
-    if (!hasModifier || virtualKey == 0) {
+#ifdef Q_OS_WIN
+    const UINT virtualKey = toVirtualKey(combination.key());
+    const bool unsupported = !hasModifier || virtualKey == 0;
+#else
+    const bool unsupported = !hasModifier || combination.key() == Qt::Key_unknown;
+#endif
+    if (unsupported) {
         if (errorMessage) {
             *errorMessage = uiText("%1 is not supported as a global hotkey yet.",
                                    "%1은 아직 전역 단축키로 지원되지 않습니다.")
@@ -217,12 +221,6 @@ bool WinHotkey::isSupportedHotkey(const QKeySequence& sequence, QString* errorMe
     if (errorMessage)
         errorMessage->clear();
     return true;
-#else
-    Q_UNUSED(sequence)
-    if (errorMessage)
-        errorMessage->clear();
-    return true;
-#endif
 }
 
 bool WinHotkey::registerHotkey()

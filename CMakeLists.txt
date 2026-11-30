@@ -8,7 +8,12 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
-find_package(Qt6 REQUIRED COMPONENTS Widgets Concurrent LinguistTools Network)
+find_package(Qt6 REQUIRED COMPONENTS Widgets Concurrent Network)
+if(WIN32)
+    find_package(Qt6 REQUIRED COMPONENTS LinguistTools)
+else()
+    find_package(Qt6 OPTIONAL_COMPONENTS LinguistTools)
+endif()
 
 qt_standard_project_setup()
 
@@ -85,18 +90,22 @@ set(PEEKPASS_TRANSLATIONS
     translations/peekpass_ko.ts
 )
 
-qt_add_lrelease(peekpass
-    TS_FILES ${PEEKPASS_TRANSLATIONS}
-    QM_FILES_OUTPUT_VARIABLE PEEKPASS_QM_FILES
-)
+if(TARGET Qt6::lrelease)
+    qt_add_lrelease(peekpass
+        TS_FILES ${PEEKPASS_TRANSLATIONS}
+        QM_FILES_OUTPUT_VARIABLE PEEKPASS_QM_FILES
+    )
 
-add_custom_target(peekpass_copy_translations ALL
-    COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:peekpass>/translations"
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different ${PEEKPASS_QM_FILES} "$<TARGET_FILE_DIR:peekpass>/translations"
-    DEPENDS ${PEEKPASS_QM_FILES}
-    VERBATIM
-)
-add_dependencies(peekpass_copy_translations peekpass_lrelease)
+    add_custom_target(peekpass_copy_translations ALL
+        COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:peekpass>/translations"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different ${PEEKPASS_QM_FILES} "$<TARGET_FILE_DIR:peekpass>/translations"
+        DEPENDS ${PEEKPASS_QM_FILES}
+        VERBATIM
+    )
+    add_dependencies(peekpass_copy_translations peekpass_lrelease)
+else()
+    message(STATUS "Qt6::lrelease not found; skipping .qm translation compilation for local non-Windows build.")
+endif()
 
 if(WIN32)
     target_compile_definitions(peekpass_core PUBLIC WIN32_LEAN_AND_MEAN NOMINMAX)
