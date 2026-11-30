@@ -1,7 +1,5 @@
 #include "WinHotkey.h"
 
-#include "I18n.h"
-
 #include <QCoreApplication>
 #include <QKeyCombination>
 #include <QKeySequence>
@@ -13,11 +11,6 @@
 namespace
 {
 constexpr int HotkeyId = 0x5157;
-
-QString uiText(const char* sourceText, const char* koreanFallback = nullptr)
-{
-    return I18n::translate("WinHotkey", sourceText, koreanFallback);
-}
 
 #ifdef Q_OS_WIN
 #ifndef MOD_NOREPEAT
@@ -168,7 +161,7 @@ QString formatWindowsError(DWORD error)
         LocalFree(buffer);
 
     if (message.isEmpty())
-        return uiText("Windows error %1", "Windows 오류 %1").arg(error);
+        return QCoreApplication::translate("WinHotkey", "Windows error %1").arg(error);
 
     return QString("%1 (code %2)").arg(message).arg(error);
 }
@@ -186,7 +179,7 @@ bool WinHotkey::isSupportedHotkey(const QKeySequence& sequence, QString* errorMe
 {
     if (sequence.isEmpty()) {
         if (errorMessage)
-            *errorMessage = uiText("No quick access hotkey is configured.", "빠른 액세스 단축키가 설정되어 있지 않습니다.");
+            *errorMessage = QCoreApplication::translate("WinHotkey", "No quick access hotkey is configured.");
         return false;
     }
 
@@ -205,8 +198,7 @@ bool WinHotkey::isSupportedHotkey(const QKeySequence& sequence, QString* errorMe
 #endif
     if (unsupported) {
         if (errorMessage) {
-            *errorMessage = uiText("%1 is not supported as a global hotkey yet.",
-                                   "%1은 아직 전역 단축키로 지원되지 않습니다.")
+            *errorMessage = QCoreApplication::translate("WinHotkey", "%1 is not supported as a global hotkey yet.")
                 .arg(sequence.toString(QKeySequence::NativeText));
         }
         return false;
@@ -245,8 +237,7 @@ bool WinHotkey::registerHotkey(const QKeySequence& sequence)
     return false;
 #else
     Q_UNUSED(sequence);
-    m_lastError = uiText("Global hotkeys are only implemented on Windows in this MVP.",
-                         "이 MVP에서는 전역 단축키가 Windows에서만 구현되어 있습니다.");
+    m_lastError = QCoreApplication::translate("WinHotkey", "Global hotkeys are only implemented on Windows in this MVP.");
     return false;
 #endif
 }

@@ -1,8 +1,7 @@
 #include "ItemDetailModel.h"
 
-#include "I18n.h"
-
 #include <QChar>
+#include <QCoreApplication>
 #include <QDateTime>
 #include <QRegularExpression>
 #include <QStringList>
@@ -12,12 +11,6 @@ namespace ItemDetailModel
 {
 namespace
 {
-QString uiText(const char* ko, const char* en)
-{
-    // Same translation context the detail dialog always used.
-    return I18n::translate("QuickWindow", en, ko);
-}
-
 QUrl normalizedItemUrl(const QString& value)
 {
     const QString trimmed = value.trimmed();
@@ -31,30 +24,36 @@ QUrl normalizedItemUrl(const QString& value)
     return QUrl(QStringLiteral("https://") + trimmed);
 }
 
-bool matchesTitle(const QString& title, const char* ko, const char* en)
+bool matchesTitle(const QString& title, const QString& translated, QLatin1String source)
 {
-    return title == uiText(ko, en) || title == QLatin1String(en) || title == QString::fromUtf8(ko);
+    return title == translated || title == source;
 }
 
-bool isMetadataProtonSection(const QString& title)
+bool isMetadataProtonSection(const VaultDetailSection& section)
 {
-    return matchesTitle(title, "항목 데이터", "Item data")
-        || matchesTitle(title, "Proton Pass 메타데이터", "Proton Pass metadata");
+    return section.providerMetadata
+        || matchesTitle(section.title, QCoreApplication::translate("ProtonPassClient", "Item data"), QLatin1String("Item data"))
+        || matchesTitle(section.title, QCoreApplication::translate("ProtonPassClient", "Proton Pass metadata"), QLatin1String("Proton Pass metadata"));
 }
 
 bool isPrimaryProtonSection(const QString& title, const VaultItem& item)
 {
     switch (item.kind) {
     case ItemKind::Login:
-        return title == item.type || matchesTitle(title, "로그인", "Login");
+        return title == item.type
+            || matchesTitle(title, QCoreApplication::translate("ProtonPassClient", "Login"), QLatin1String("Login"));
     case ItemKind::SecureNote:
-        return title == item.type || matchesTitle(title, "보안 메모", "Secure note");
+        return title == item.type
+            || matchesTitle(title, QCoreApplication::translate("ProtonPassClient", "Secure note"), QLatin1String("Secure note"));
     case ItemKind::Card:
-        return title == item.type || matchesTitle(title, "카드", "Card");
+        return title == item.type
+            || matchesTitle(title, QCoreApplication::translate("ProtonPassClient", "Card"), QLatin1String("Card"));
     case ItemKind::Identity:
-        return title == item.type || matchesTitle(title, "신원", "Identity");
+        return title == item.type
+            || matchesTitle(title, QCoreApplication::translate("ProtonPassClient", "Identity"), QLatin1String("Identity"));
     case ItemKind::SshKey:
-        return title == item.type || matchesTitle(title, "SSH 키", "SSH key");
+        return title == item.type
+            || matchesTitle(title, QCoreApplication::translate("ProtonPassClient", "SSH key"), QLatin1String("SSH key"));
     default:
         return false;
     }
@@ -180,7 +179,7 @@ public:
     void emptyStatus(const QString& message)
     {
         if (isEmpty())
-            field(uiText("상태", "Status"), message);
+            field(QCoreApplication::translate("QuickWindow", "Status"), message);
     }
 
     DetailSection take() { return std::move(m_section); }
@@ -193,64 +192,64 @@ void appendPrimarySection(const VaultItem& item, QVector<DetailSection>* section
 {
     switch (item.kind) {
     case ItemKind::Card: {
-        SectionBuilder card(uiText("카드 정보", "Card details"));
-        card.copyableField(uiText("카드 소유자", "Cardholder"), item.card.cardholderName);
-        card.copyableField(uiText("브랜드", "Brand"), item.card.brand);
-        card.copyableField(uiText("카드 번호", "Card number"), item.card.number, true, 4);
+        SectionBuilder card(QCoreApplication::translate("QuickWindow", "Card details"));
+        card.copyableField(QCoreApplication::translate("QuickWindow", "Cardholder"), item.card.cardholderName);
+        card.copyableField(QCoreApplication::translate("QuickWindow", "Brand"), item.card.brand);
+        card.copyableField(QCoreApplication::translate("QuickWindow", "Card number"), item.card.number, true, 4);
         QStringList expirationParts;
         if (!item.card.expirationMonth.isEmpty())
             expirationParts.push_back(item.card.expirationMonth);
         if (!item.card.expirationYear.isEmpty())
             expirationParts.push_back(item.card.expirationYear);
-        card.copyableField(uiText("만료일", "Expiration"), expirationParts.join(QLatin1Char('/')));
-        card.copyableField(uiText("보안 코드", "Security code"), item.card.securityCode, true);
-        card.emptyStatus(uiText("카드 필드 없음", "No card fields"));
+        card.copyableField(QCoreApplication::translate("QuickWindow", "Expiration"), expirationParts.join(QLatin1Char('/')));
+        card.copyableField(QCoreApplication::translate("QuickWindow", "Security code"), item.card.securityCode, true);
+        card.emptyStatus(QCoreApplication::translate("QuickWindow", "No card fields"));
         sections->push_back(card.take());
         break;
     }
     case ItemKind::Identity: {
         const VaultIdentityData& identity = item.identity;
-        SectionBuilder form(uiText("신원 정보", "Identity details"));
-        form.copyableField(uiText("호칭", "Title"), identity.title);
-        form.copyableField(uiText("이름", "First name"), identity.firstName);
-        form.copyableField(uiText("중간 이름", "Middle name"), identity.middleName);
-        form.copyableField(uiText("성", "Last name"), identity.lastName);
-        form.copyableField(uiText("회사", "Company"), identity.company);
-        form.copyableField(uiText("사용자 이름", "Username"), identity.username);
-        form.copyableField(uiText("이메일", "Email"), identity.email);
-        form.copyableField(uiText("전화번호", "Phone"), identity.phone);
-        form.copyableField(uiText("주소 1", "Address 1"), identity.address1);
-        form.copyableField(uiText("주소 2", "Address 2"), identity.address2);
-        form.copyableField(uiText("주소 3", "Address 3"), identity.address3);
-        form.copyableField(uiText("도시", "City"), identity.city);
-        form.copyableField(uiText("주/도", "State / Province"), identity.state);
-        form.copyableField(uiText("우편번호", "Postal code"), identity.postalCode);
-        form.copyableField(uiText("국가", "Country"), identity.country);
-        form.copyableField(uiText("주민/사회보장 번호", "Social security number"), identity.socialSecurityNumber, true, 4);
-        form.copyableField(uiText("여권 번호", "Passport number"), identity.passportNumber, true, 4);
-        form.copyableField(uiText("면허 번호", "License number"), identity.licenseNumber, true, 4);
-        form.emptyStatus(uiText("신원 필드 없음", "No identity fields"));
+        SectionBuilder form(QCoreApplication::translate("QuickWindow", "Identity details"));
+        form.copyableField(QCoreApplication::translate("QuickWindow", "Title"), identity.title);
+        form.copyableField(QCoreApplication::translate("QuickWindow", "First name"), identity.firstName);
+        form.copyableField(QCoreApplication::translate("QuickWindow", "Middle name"), identity.middleName);
+        form.copyableField(QCoreApplication::translate("QuickWindow", "Last name"), identity.lastName);
+        form.copyableField(QCoreApplication::translate("QuickWindow", "Company"), identity.company);
+        form.copyableField(QCoreApplication::translate("QuickWindow", "Username"), identity.username);
+        form.copyableField(QCoreApplication::translate("QuickWindow", "Email"), identity.email);
+        form.copyableField(QCoreApplication::translate("QuickWindow", "Phone"), identity.phone);
+        form.copyableField(QCoreApplication::translate("QuickWindow", "Address 1"), identity.address1);
+        form.copyableField(QCoreApplication::translate("QuickWindow", "Address 2"), identity.address2);
+        form.copyableField(QCoreApplication::translate("QuickWindow", "Address 3"), identity.address3);
+        form.copyableField(QCoreApplication::translate("QuickWindow", "City"), identity.city);
+        form.copyableField(QCoreApplication::translate("QuickWindow", "State / Province"), identity.state);
+        form.copyableField(QCoreApplication::translate("QuickWindow", "Postal code"), identity.postalCode);
+        form.copyableField(QCoreApplication::translate("QuickWindow", "Country"), identity.country);
+        form.copyableField(QCoreApplication::translate("QuickWindow", "Social security number"), identity.socialSecurityNumber, true, 4);
+        form.copyableField(QCoreApplication::translate("QuickWindow", "Passport number"), identity.passportNumber, true, 4);
+        form.copyableField(QCoreApplication::translate("QuickWindow", "License number"), identity.licenseNumber, true, 4);
+        form.emptyStatus(QCoreApplication::translate("QuickWindow", "No identity fields"));
         sections->push_back(form.take());
         break;
     }
     case ItemKind::SshKey: {
-        SectionBuilder ssh(uiText("SSH 키", "SSH key"));
-        ssh.copyableField(uiText("공개 키", "Public key"), item.sshKey.publicKey);
-        ssh.copyableField(uiText("지문", "Fingerprint"), item.sshKey.fingerprint);
-        ssh.copyableField(uiText("개인 키", "Private key"), item.sshKey.privateKey, true);
-        ssh.emptyStatus(uiText("SSH 키 필드 없음", "No SSH key fields"));
+        SectionBuilder ssh(QCoreApplication::translate("QuickWindow", "SSH key"));
+        ssh.copyableField(QCoreApplication::translate("QuickWindow", "Public key"), item.sshKey.publicKey);
+        ssh.copyableField(QCoreApplication::translate("QuickWindow", "Fingerprint"), item.sshKey.fingerprint);
+        ssh.copyableField(QCoreApplication::translate("QuickWindow", "Private key"), item.sshKey.privateKey, true);
+        ssh.emptyStatus(QCoreApplication::translate("QuickWindow", "No SSH key fields"));
         sections->push_back(ssh.take());
         break;
     }
     case ItemKind::Login: {
-        SectionBuilder login(uiText("로그인 정보", "Login credentials"));
-        login.copyableField(uiText("사용자 이름", "Username"), item.username);
-        login.copyableField(uiText("비밀번호", "Password"), item.password, true);
+        SectionBuilder login(QCoreApplication::translate("QuickWindow", "Login credentials"));
+        login.copyableField(QCoreApplication::translate("QuickWindow", "Username"), item.username);
+        login.copyableField(QCoreApplication::translate("QuickWindow", "Password"), item.password, true);
         if (!item.totp.isEmpty()) {
-            login.liveTotp(uiText("TOTP", "TOTP"), item.totp, true);
+            login.liveTotp(QCoreApplication::translate("QuickWindow", "TOTP"), item.totp, true);
             *primaryTotpRendered = true;
         }
-        login.emptyStatus(uiText("로그인 필드 없음", "No login fields"));
+        login.emptyStatus(QCoreApplication::translate("QuickWindow", "No login fields"));
         sections->push_back(login.take());
         break;
     }
@@ -264,7 +263,7 @@ void appendWebsitesSection(const VaultItem& item, QVector<DetailSection>* sectio
     if (item.uris.isEmpty())
         return;
 
-    SectionBuilder websites(uiText("웹 사이트", "Websites"));
+    SectionBuilder websites(QCoreApplication::translate("QuickWindow", "Websites"));
     for (int index = 0; index < item.uris.size(); ++index) {
         const QString label = item.uris.size() == 1
             ? QStringLiteral("URL")
@@ -280,15 +279,15 @@ void appendCustomFieldsSection(const VaultItem& item, QVector<DetailSection>* se
     if (item.customFields.isEmpty())
         return;
 
-    SectionBuilder custom(uiText("사용자 지정 필드", "Custom fields"));
+    SectionBuilder custom(QCoreApplication::translate("QuickWindow", "Custom fields"));
     for (const VaultCustomField& field : item.customFields) {
         const bool sensitive = field.typeCode == 1;
         QString displayValue = field.value;
         if (field.typeCode == 2) {
             const bool enabled = field.value.compare(QStringLiteral("true"), Qt::CaseInsensitive) == 0;
-            displayValue = enabled ? uiText("예", "Yes") : uiText("아니요", "No");
+            displayValue = enabled ? QCoreApplication::translate("QuickWindow", "Yes") : QCoreApplication::translate("QuickWindow", "No");
         }
-        custom.field(field.name.isEmpty() ? uiText("사용자 지정", "Custom") : field.name,
+        custom.field(field.name.isEmpty() ? QCoreApplication::translate("QuickWindow", "Custom") : field.name,
             displayValue,
             field.value,
             sensitive);
@@ -300,11 +299,11 @@ void appendCustomFieldsSection(const VaultItem& item, QVector<DetailSection>* se
 void appendProtonSections(const VaultItem& item, bool primaryTotpRendered, QVector<DetailSection>* sections)
 {
     for (const VaultDetailSection& source : item.providerSections) {
-        if (isMetadataProtonSection(source.title))
+        if (isMetadataProtonSection(source))
             continue;
 
         const bool primarySection = isPrimaryProtonSection(source.title, item);
-        SectionBuilder section(primarySection ? uiText("추가 정보", "Additional details") : source.title);
+        SectionBuilder section(primarySection ? QCoreApplication::translate("QuickWindow", "Additional details") : source.title);
         for (const VaultDetailField& field : source.fields) {
             if (primarySection && isAlreadyRenderedPrimaryProtonField(field, item))
                 continue;
@@ -336,7 +335,7 @@ void appendNotesSection(const VaultItem& item, QVector<DetailSection>* sections)
     DetailSection notes;
     notes.kind = SectionKind::Notes;
     notes.secureNote = item.kind == ItemKind::SecureNote;
-    notes.title = notes.secureNote ? uiText("보안 메모", "Secure note") : uiText("메모", "Notes");
+    notes.title = notes.secureNote ? QCoreApplication::translate("QuickWindow", "Secure note") : QCoreApplication::translate("QuickWindow", "Notes");
     notes.notesText = item.notes;
     notes.notesSensitive = notes.secureNote;
     sections->push_back(std::move(notes));
@@ -344,10 +343,10 @@ void appendNotesSection(const VaultItem& item, QVector<DetailSection>* sections)
 
 void appendMetadataSection(const VaultItem& item, QVector<DetailSection>* sections)
 {
-    SectionBuilder meta(uiText("메타데이터", "Metadata"));
-    meta.field(uiText("유형", "Type"), item.type);
-    meta.field(uiText("생성일", "Created"), formatTimestamp(item.creationDate));
-    meta.field(uiText("수정일", "Updated"), formatTimestamp(item.revisionDate));
+    SectionBuilder meta(QCoreApplication::translate("QuickWindow", "Metadata"));
+    meta.field(QCoreApplication::translate("QuickWindow", "Type"), item.type);
+    meta.field(QCoreApplication::translate("QuickWindow", "Created"), formatTimestamp(item.creationDate));
+    meta.field(QCoreApplication::translate("QuickWindow", "Updated"), formatTimestamp(item.revisionDate));
     if (!item.id.isEmpty()) {
         QString displayId = item.id;
         const int separator = displayId.indexOf(QChar(0x1f));
@@ -355,9 +354,9 @@ void appendMetadataSection(const VaultItem& item, QVector<DetailSection>* sectio
             displayId = displayId.mid(separator + 1);
         meta.copyableField(QStringLiteral("ID"), displayId);
     }
-    meta.copyableField(uiText("폴더 ID", "Folder ID"), item.folderId);
-    meta.copyableField(uiText("조직 ID", "Organization ID"), item.organizationId);
-    meta.copyableField(uiText("컬렉션", "Collections"), item.collectionIds.join(QStringLiteral(", ")));
+    meta.copyableField(QCoreApplication::translate("QuickWindow", "Folder ID"), item.folderId);
+    meta.copyableField(QCoreApplication::translate("QuickWindow", "Organization ID"), item.organizationId);
+    meta.copyableField(QCoreApplication::translate("QuickWindow", "Collections"), item.collectionIds.join(QStringLiteral(", ")));
     sections->push_back(meta.take());
 }
 }

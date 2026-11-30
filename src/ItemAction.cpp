@@ -1,9 +1,9 @@
 #include "ItemAction.h"
 
 #include "AppSettings.h"
-#include "I18n.h"
 #include "TotpGenerator.h"
 
+#include <QCoreApplication>
 #include <QPointer>
 
 namespace {
@@ -97,7 +97,7 @@ void ItemAction::resolve(Request request, Completion completion)
             if (succeeded)
                 result.outcome = Outcome::Succeeded;
             else
-                result.error = I18n::translate("QuickWindow", "No value available.", "복사할 값이 없습니다.");
+                result.error = QCoreApplication::translate("QuickWindow", "No value available.");
         }
         if (!current) {
             result.item.scrub();

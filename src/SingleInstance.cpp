@@ -1,7 +1,6 @@
 #include "SingleInstance.h"
 
-#include "I18n.h"
-
+#include <QCoreApplication>
 #include <QCryptographicHash>
 #include <QDir>
 #include <QElapsedTimer>
@@ -25,10 +24,7 @@ QString SingleInstance::serverName() const
 SingleInstance::Result SingleInstance::start()
 {
     if (!QDir().mkpath(m_directory)) {
-        m_error = I18n::translate(
-            "SingleInstance",
-            "Could not create the application runtime directory.",
-            "애플리케이션 런타임 디렉터리를 만들지 못했습니다.");
+        m_error = QCoreApplication::translate("SingleInstance", "Could not create the application runtime directory.");
         return Result::Error;
     }
     const QString name = serverName();
@@ -48,10 +44,7 @@ SingleInstance::Result SingleInstance::start()
             socketError = socket.errorString();
             QThread::msleep(50);
         }
-        m_error = I18n::translate(
-                      "SingleInstance",
-                      "peekpass is already running but could not be activated: %1",
-                      "peekpass가 이미 실행 중이지만 활성화하지 못했습니다: %1")
+        m_error = QCoreApplication::translate("SingleInstance", "peekpass is already running but could not be activated: %1")
                       .arg(socketError);
         return Result::Error;
     }

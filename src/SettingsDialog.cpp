@@ -30,16 +30,12 @@
 #include <QSlider>
 #include <QSpinBox>
 #include <QTabWidget>
+#include <QTranslator>
 #include <QVBoxLayout>
 #include <QtGlobal>
 
 namespace
 {
-QString uiText(const char* sourceText, const char* koreanFallback = nullptr)
-{
-    return I18n::translate("SettingsDialog", sourceText, koreanFallback);
-}
-
 QString recommendedFontFamily(const QString& languageCode)
 {
     const QString normalized = languageCode.trimmed().toLower();
@@ -67,7 +63,7 @@ int recommendedFontSize(const QString& languageCode)
 SettingsDialog::SettingsDialog(QWidget* parent)
     : QDialog(parent)
 {
-    setWindowTitle(uiText("peekpass Settings", "peekpass 설정"));
+    setWindowTitle(QCoreApplication::translate("SettingsDialog", "peekpass Settings"));
     setModal(true);
     setWindowFlags(Qt::Dialog | Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint);
     resize(760, 640);
@@ -84,8 +80,8 @@ SettingsDialog::SettingsDialog(QWidget* parent)
     m_languageCombo->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
 
     m_themeCombo = new QComboBox(this);
-    m_themeCombo->addItem(uiText("Dark", "다크"), "dark");
-    m_themeCombo->addItem(uiText("Light", "라이트"), "light");
+    m_themeCombo->addItem(QCoreApplication::translate("SettingsDialog", "Dark"), "dark");
+    m_themeCombo->addItem(QCoreApplication::translate("SettingsDialog", "Light"), "light");
     const int themeIndex = m_themeCombo->findData(AppSettings::theme());
     m_themeCombo->setCurrentIndex(themeIndex >= 0 ? themeIndex : 0);
     m_themeCombo->setMinimumWidth(240);
@@ -105,8 +101,8 @@ SettingsDialog::SettingsDialog(QWidget* parent)
     m_hotkeyEdit->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
 
     m_shortcutPresetCombo = new QComboBox(this);
-    m_shortcutPresetCombo->addItem(uiText("1Password style", "1Password 스타일"), "1password");
-    m_shortcutPresetCombo->addItem(uiText("Bitwarden style", "Bitwarden 스타일"), "bitwarden");
+    m_shortcutPresetCombo->addItem(QCoreApplication::translate("SettingsDialog", "1Password style"), "1password");
+    m_shortcutPresetCombo->addItem(QCoreApplication::translate("SettingsDialog", "Bitwarden style"), "bitwarden");
     const int shortcutPresetIndex = m_shortcutPresetCombo->findData(AppSettings::shortcutPreset());
     m_shortcutPresetCombo->setCurrentIndex(shortcutPresetIndex >= 0 ? shortcutPresetIndex : 0);
     m_shortcutPresetCombo->setMinimumWidth(240);
@@ -130,26 +126,26 @@ SettingsDialog::SettingsDialog(QWidget* parent)
 
     m_resultLimitSpin = new QSpinBox(this);
     m_resultLimitSpin->setRange(1, 20);
-    m_resultLimitSpin->setSuffix(uiText(" rows", " 개"));
+    m_resultLimitSpin->setSuffix(QCoreApplication::translate("SettingsDialog", " rows"));
     m_resultLimitSpin->setValue(AppSettings::searchResultLimit());
     configureSpinBox(m_resultLimitSpin, 116);
 
-    m_showShortcutHintsCheck = new QCheckBox(uiText("Shortcut hints", "단축키 안내"), this);
+    m_showShortcutHintsCheck = new QCheckBox(QCoreApplication::translate("SettingsDialog", "Shortcut hints"), this);
     m_showShortcutHintsCheck->setChecked(AppSettings::showShortcutHints());
 
-    m_showResultIconsCheck = new QCheckBox(uiText("Show icons", "아이콘 표시"), this);
+    m_showResultIconsCheck = new QCheckBox(QCoreApplication::translate("SettingsDialog", "Show icons"), this);
     m_showResultIconsCheck->setChecked(AppSettings::showResultIcons());
 
-    m_fetchFaviconsFromWebCheck = new QCheckBox(uiText("Web favicons", "웹 favicon"), this);
+    m_fetchFaviconsFromWebCheck = new QCheckBox(QCoreApplication::translate("SettingsDialog", "Web favicons"), this);
     m_fetchFaviconsFromWebCheck->setChecked(AppSettings::fetchFaviconsFromWeb());
 
-    m_showResultUsernameCheck = new QCheckBox(uiText("Username", "사용자 이름"), this);
+    m_showResultUsernameCheck = new QCheckBox(QCoreApplication::translate("SettingsDialog", "Username"), this);
     m_showResultUsernameCheck->setChecked(AppSettings::showResultUsername());
 
-    m_showResultUriCheck = new QCheckBox(uiText("Website", "웹 사이트"), this);
+    m_showResultUriCheck = new QCheckBox(QCoreApplication::translate("SettingsDialog", "Website"), this);
     m_showResultUriCheck->setChecked(AppSettings::showResultUri());
 
-    m_showResultTypeCheck = new QCheckBox(uiText("Item type", "항목 유형"), this);
+    m_showResultTypeCheck = new QCheckBox(QCoreApplication::translate("SettingsDialog", "Item type"), this);
     m_showResultTypeCheck->setChecked(AppSettings::showResultType());
 
     auto* resultFieldsLayout = new QHBoxLayout;
@@ -171,7 +167,7 @@ SettingsDialog::SettingsDialog(QWidget* parent)
     m_fontSizeSpin->setValue(AppSettings::quickFontSize());
     configureSpinBox(m_fontSizeSpin, 96);
 
-    m_fontBoldCheck = new QCheckBox(uiText("Bold", "굵게"), this);
+    m_fontBoldCheck = new QCheckBox(QCoreApplication::translate("SettingsDialog", "Bold"), this);
     m_fontBoldCheck->setChecked(AppSettings::quickFontBold());
 
     auto* fontLayout = new QHBoxLayout;
@@ -182,7 +178,7 @@ SettingsDialog::SettingsDialog(QWidget* parent)
     fontLayout->addWidget(m_fontBoldCheck);
     fontLayout->addStretch(1);
 
-    m_customPositionCheck = new QCheckBox(uiText("Custom", "직접 지정"), this);
+    m_customPositionCheck = new QCheckBox(QCoreApplication::translate("SettingsDialog", "Custom"), this);
     m_customPositionCheck->setChecked(AppSettings::customWindowPositionEnabled());
 
     m_positionXSpin = new QSpinBox(this);
@@ -224,12 +220,12 @@ SettingsDialog::SettingsDialog(QWidget* parent)
     opacityLayout->addStretch(1);
 
     m_cornerCombo = new QComboBox(this);
-    m_cornerCombo->addItem(uiText("Square", "사각"), false);
-    m_cornerCombo->addItem(uiText("Rounded", "둥근 모서리"), true);
+    m_cornerCombo->addItem(QCoreApplication::translate("SettingsDialog", "Square"), false);
+    m_cornerCombo->addItem(QCoreApplication::translate("SettingsDialog", "Rounded"), true);
     m_cornerCombo->setCurrentIndex(AppSettings::roundedCorners() ? 1 : 0);
     m_cornerCombo->setFixedWidth(120);
 
-    auto* shortcutsTitle = new QLabel(uiText("Shortcuts", "단축키"), this);
+    auto* shortcutsTitle = new QLabel(QCoreApplication::translate("SettingsDialog", "Shortcuts"), this);
     shortcutsTitle->setObjectName("settingsSectionTitle");
 
     m_shortcutsLabel = new QLabel(this);
@@ -239,71 +235,67 @@ SettingsDialog::SettingsDialog(QWidget* parent)
 
     m_reopenRetentionSpin = new QSpinBox(this);
     m_reopenRetentionSpin->setRange(0, 120);
-    m_reopenRetentionSpin->setSuffix(uiText(" sec", " 초"));
-    m_reopenRetentionSpin->setSpecialValueText(uiText("Disabled", "사용 안 함"));
+    m_reopenRetentionSpin->setSuffix(QCoreApplication::translate("SettingsDialog", " sec"));
+    m_reopenRetentionSpin->setSpecialValueText(QCoreApplication::translate("SettingsDialog", "Disabled"));
     m_reopenRetentionSpin->setValue(AppSettings::reopenRetentionSeconds());
     configureSpinBox(m_reopenRetentionSpin, 124);
 
     m_autoSyncIntervalSpin = new QSpinBox(this);
     m_autoSyncIntervalSpin->setRange(0, 1440);
-    m_autoSyncIntervalSpin->setSuffix(uiText(" min", " 분"));
-    m_autoSyncIntervalSpin->setSpecialValueText(uiText("Disabled", "사용 안 함"));
+    m_autoSyncIntervalSpin->setSuffix(QCoreApplication::translate("SettingsDialog", " min"));
+    m_autoSyncIntervalSpin->setSpecialValueText(QCoreApplication::translate("SettingsDialog", "Disabled"));
     m_autoSyncIntervalSpin->setValue(AppSettings::autoSyncIntervalMinutes());
     configureSpinBox(m_autoSyncIntervalSpin, 124);
 
-    m_closeOnFocusLossCheck = new QCheckBox(uiText("Close on focus loss", "포커스 해제 시 닫기"), this);
+    m_closeOnFocusLossCheck = new QCheckBox(QCoreApplication::translate("SettingsDialog", "Close on focus loss"), this);
     m_closeOnFocusLossCheck->setChecked(AppSettings::closeOnFocusLoss());
 
-    m_notifyOnCopyCheck = new QCheckBox(uiText("Show notification after copying", "복사 완료 알림 표시"), this);
+    m_notifyOnCopyCheck = new QCheckBox(QCoreApplication::translate("SettingsDialog", "Show notification after copying"), this);
     m_notifyOnCopyCheck->setChecked(AppSettings::notifyOnCopyEnabled());
 
     m_credentialSessionStorageCheck = new QCheckBox(
-        uiText("Secure session storage", "보안 저장소에 세션 저장"),
+        QCoreApplication::translate("SettingsDialog", "Secure session storage"),
         this);
     m_credentialSessionStorageCheck->setChecked(AppSettings::credentialSessionStorageEnabled());
 
     m_verifySessionBeforeCopyCheck = new QCheckBox(
-        uiText("Verify CLI session before every copy (strict)", "복사 전 매번 CLI 세션 확인 (엄격 모드)"),
+        QCoreApplication::translate("SettingsDialog", "Verify CLI session before every copy (strict)"),
         this);
     m_verifySessionBeforeCopyCheck->setChecked(AppSettings::verifySessionBeforeCopyEnabled());
     m_verifySessionBeforeCopyCheck->setToolTip(
-        uiText("When off (default), items copy immediately from cache and the CLI session is verified in the background. When on, each copy waits for a live CLI check first.",
-               "끄면(기본값) 캐시에서 즉시 복사하고 백그라운드에서 CLI 세션을 확인합니다. 켜면 복사할 때마다 CLI 세션 확인이 끝날 때까지 기다립니다."));
+        QCoreApplication::translate("SettingsDialog", "When off (default), items copy immediately from cache and the CLI session is verified in the background. When on, each copy waits for a live CLI check first."));
 
-    m_startOnLoginCheck = new QCheckBox(uiText("Start with Windows", "Windows 자동 시작"), this);
+    m_startOnLoginCheck = new QCheckBox(QCoreApplication::translate("SettingsDialog", "Start with Windows"), this);
     m_startOnLoginCheck->setChecked(AppSettings::startOnLoginEnabled());
     m_startOnLoginCheck->setToolTip(
-        uiText("Registers the deployed peekpass executable for the current Windows user. Bare development builds without Qt runtime files cannot be registered.",
-               "배포된 peekpass 실행 파일을 현재 Windows 사용자에 등록합니다. Qt 런타임 파일이 없는 개발 빌드는 등록할 수 없습니다."));
+        QCoreApplication::translate("SettingsDialog", "Registers the deployed peekpass executable for the current Windows user. Bare development builds without Qt runtime files cannot be registered."));
 
     m_autoCheckUpdatesCheck = new QCheckBox(
-        uiText("Check for updates automatically on startup", "시작 시 자동으로 업데이트 확인"),
+        QCoreApplication::translate("SettingsDialog", "Check for updates automatically on startup"),
         this);
     m_autoCheckUpdatesCheck->setChecked(AppSettings::autoCheckUpdatesEnabled());
 
     m_checkUpdatesButton = new QPushButton(
-        uiText("Check for updates...", "업데이트 확인..."),
+        QCoreApplication::translate("SettingsDialog", "Check for updates..."),
         this);
 
-    m_logoutButton = new QPushButton(uiText("Log out of Bitwarden...", "Bitwarden 로그아웃..."), this);
+    m_logoutButton = new QPushButton(QCoreApplication::translate("SettingsDialog", "Log out of Bitwarden..."), this);
     m_logoutButton->setObjectName("dangerButton");
     m_logoutButton->setToolTip(
-        uiText("Run bw logout and remove the stored peekpass session.",
-               "bw logout을 실행하고 저장된 peekpass 세션을 제거합니다."));
+        QCoreApplication::translate("SettingsDialog", "Run bw logout and remove the stored peekpass session."));
 
-    m_resetButton = new QPushButton(uiText("Reset peekpass...", "peekpass 초기화..."), this);
+    m_resetButton = new QPushButton(QCoreApplication::translate("SettingsDialog", "Reset peekpass..."), this);
     m_resetButton->setObjectName("dangerButton");
     m_resetButton->setToolTip(
-        uiText("Log out installed password-manager CLIs and clear all local peekpass data.",
-               "설치된 비밀번호 관리자 CLI에서 로그아웃하고 모든 로컬 peekpass 데이터를 지웁니다."));
+        QCoreApplication::translate("SettingsDialog", "Log out installed password-manager CLIs and clear all local peekpass data."));
 
     m_bwPathEdit = new QLineEdit(AppSettings::bwProgramOverride(), this);
     m_bwPathEdit->setMinimumWidth(120);
     m_bwPathEdit->setPlaceholderText(
-        uiText("Auto: app folder bw.exe, then PATH bw", "자동: 앱 폴더의 bw.exe, 그 다음 PATH의 bw"));
+        QCoreApplication::translate("SettingsDialog", "Auto: app folder bw.exe, then PATH bw"));
 
-    auto* browseButton = new QPushButton(uiText("Browse...", "찾기..."), this);
-    auto* autoButton = new QPushButton(uiText("Auto", "자동"), this);
+    auto* browseButton = new QPushButton(QCoreApplication::translate("SettingsDialog", "Browse..."), this);
+    auto* autoButton = new QPushButton(QCoreApplication::translate("SettingsDialog", "Auto"), this);
 
     auto* bwLayout = new QHBoxLayout;
     bwLayout->setContentsMargins(0, 0, 0, 0);
@@ -314,11 +306,10 @@ SettingsDialog::SettingsDialog(QWidget* parent)
     m_protonPassPathEdit = new QLineEdit(AppSettings::protonPassProgramOverride(), this);
     m_protonPassPathEdit->setMinimumWidth(120);
     m_protonPassPathEdit->setPlaceholderText(
-        uiText("Auto: app folder, standard Proton Pass install, then PATH pass-cli",
-               "자동: 앱 폴더, Proton Pass 기본 설치 경로, 그 다음 PATH의 pass-cli"));
+        QCoreApplication::translate("SettingsDialog", "Auto: app folder, standard Proton Pass install, then PATH pass-cli"));
 
-    auto* protonBrowseButton = new QPushButton(uiText("Browse...", "찾기..."), this);
-    auto* protonAutoButton = new QPushButton(uiText("Auto", "자동"), this);
+    auto* protonBrowseButton = new QPushButton(QCoreApplication::translate("SettingsDialog", "Browse..."), this);
+    auto* protonAutoButton = new QPushButton(QCoreApplication::translate("SettingsDialog", "Auto"), this);
 
     auto* protonPassLayout = new QHBoxLayout;
     protonPassLayout->setContentsMargins(0, 0, 0, 0);
@@ -344,15 +335,14 @@ SettingsDialog::SettingsDialog(QWidget* parent)
     searchDisplayLayout->setColumnStretch(1, 1);
 
     auto* note = new QLabel(
-        uiText("Leave bw.exe empty to use bw.exe beside peekpass first, then bw from PATH. Session storage does not store the master password.",
-               "비워두면 peekpass 실행 파일 옆의 bw.exe를 먼저 사용하고, 없으면 PATH의 bw를 사용합니다. 세션 저장은 마스터 비밀번호를 저장하지 않습니다."),
+        QCoreApplication::translate("SettingsDialog", "Leave bw.exe empty to use bw.exe beside peekpass first, then bw from PATH. Session storage does not store the master password."),
         this);
     note->setWordWrap(true);
     note->setObjectName("settingsNote");
 
     auto* cliDocs = new QLabel(
         QString("%1 <a href=\"https://bitwarden.com/help/cli/\">https://bitwarden.com/help/cli/</a>")
-            .arg(uiText("Bitwarden CLI download and setup:", "Bitwarden CLI 다운로드 및 설정:")),
+            .arg(QCoreApplication::translate("SettingsDialog", "Bitwarden CLI download and setup:")),
         this);
     cliDocs->setObjectName("settingsLink");
     cliDocs->setTextFormat(Qt::RichText);
@@ -361,15 +351,14 @@ SettingsDialog::SettingsDialog(QWidget* parent)
     cliDocs->setWordWrap(true);
 
     auto* protonNote = new QLabel(
-        uiText("Leave pass-cli.exe empty to use the copy beside peekpass first, then the standard Proton Pass install, then pass-cli from PATH. Proton Pass CLI keeps its own local session.",
-               "비워두면 peekpass 실행 파일 옆의 pass-cli.exe, Proton Pass 기본 설치 경로, PATH의 pass-cli 순서로 사용합니다. Proton Pass CLI는 자체 로컬 세션을 관리합니다."),
+        QCoreApplication::translate("SettingsDialog", "Leave pass-cli.exe empty to use the copy beside peekpass first, then the standard Proton Pass install, then pass-cli from PATH. Proton Pass CLI keeps its own local session."),
         this);
     protonNote->setWordWrap(true);
     protonNote->setObjectName("settingsNote");
 
     auto* protonCliDocs = new QLabel(
         QString("%1 <a href=\"https://protonpass.github.io/pass-cli/get-started/installation/\">https://protonpass.github.io/pass-cli/get-started/installation/</a>")
-            .arg(uiText("Proton Pass CLI installation:", "Proton Pass CLI 설치:")),
+            .arg(QCoreApplication::translate("SettingsDialog", "Proton Pass CLI installation:")),
         this);
     protonCliDocs->setObjectName("settingsLink");
     protonCliDocs->setTextFormat(Qt::RichText);
@@ -379,9 +368,9 @@ SettingsDialog::SettingsDialog(QWidget* parent)
 
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
     if (QPushButton* okButton = buttons->button(QDialogButtonBox::Ok))
-        okButton->setText(uiText("OK", "확인"));
+        okButton->setText(QCoreApplication::translate("SettingsDialog", "OK"));
     if (QPushButton* cancelButton = buttons->button(QDialogButtonBox::Cancel))
-        cancelButton->setText(uiText("Cancel", "취소"));
+        cancelButton->setText(QCoreApplication::translate("SettingsDialog", "Cancel"));
 
     auto* tabs = new QTabWidget(this);
     tabs->setObjectName("settingsTabs");
@@ -417,14 +406,14 @@ SettingsDialog::SettingsDialog(QWidget* parent)
         return groupForm;
     };
 
-    auto* generalTab = makeTab(uiText("General", "일반"));
-    auto* generalForm = makeGroup(uiText("General", "일반"), generalTab);
-    generalForm->addRow(uiText("Language", "언어"), m_languageCombo);
-    generalForm->addRow(uiText("Theme", "테마"), m_themeCombo);
-    generalForm->addRow(uiText("Quick access hotkey", "빠른 액세스 단축키"), m_hotkeyEdit);
-    generalForm->addRow(uiText("Shortcut set", "단축키 세트"), m_shortcutPresetCombo);
+    auto* generalTab = makeTab(QCoreApplication::translate("SettingsDialog", "General"));
+    auto* generalForm = makeGroup(QCoreApplication::translate("SettingsDialog", "General"), generalTab);
+    generalForm->addRow(QCoreApplication::translate("SettingsDialog", "Language"), m_languageCombo);
+    generalForm->addRow(QCoreApplication::translate("SettingsDialog", "Theme"), m_themeCombo);
+    generalForm->addRow(QCoreApplication::translate("SettingsDialog", "Quick access hotkey"), m_hotkeyEdit);
+    generalForm->addRow(QCoreApplication::translate("SettingsDialog", "Shortcut set"), m_shortcutPresetCombo);
 
-    generalForm->addRow(uiText("Password manager", "비밀번호 관리자"), m_passwordManagerCombo);
+    generalForm->addRow(QCoreApplication::translate("SettingsDialog", "Password manager"), m_passwordManagerCombo);
 
     auto* shortcutPanel = new QGroupBox(this);
     shortcutPanel->setObjectName("settingsGroup");
@@ -437,27 +426,27 @@ SettingsDialog::SettingsDialog(QWidget* parent)
     generalTab->addWidget(shortcutPanel);
     generalTab->addStretch(1);
 
-    auto* quickWindowTab = makeTab(uiText("Quick Window", "빠른 창"));
-    auto* displayForm = makeGroup(uiText("Search and Display", "검색/표시"), quickWindowTab);
-    displayForm->addRow(uiText("Window size", "창 크기"), sizeLayout);
-    displayForm->addRow(uiText("Search/display", "검색/표시"), searchDisplayLayout);
-    displayForm->addRow(uiText("Result row fields", "결과 행 표시"), resultFieldsLayout);
+    auto* quickWindowTab = makeTab(QCoreApplication::translate("SettingsDialog", "Quick Window"));
+    auto* displayForm = makeGroup(QCoreApplication::translate("SettingsDialog", "Search and Display"), quickWindowTab);
+    displayForm->addRow(QCoreApplication::translate("SettingsDialog", "Window size"), sizeLayout);
+    displayForm->addRow(QCoreApplication::translate("SettingsDialog", "Search/display"), searchDisplayLayout);
+    displayForm->addRow(QCoreApplication::translate("SettingsDialog", "Result row fields"), resultFieldsLayout);
 
-    auto* appearanceForm = makeGroup(uiText("Appearance", "모양"), quickWindowTab);
-    appearanceForm->addRow(uiText("Quick window font", "빠른 창 폰트"), fontLayout);
-    appearanceForm->addRow(uiText("Window position", "창 위치"), positionLayout);
-    appearanceForm->addRow(uiText("Opacity", "투명도"), opacityLayout);
-    appearanceForm->addRow(uiText("Corners", "모서리"), m_cornerCombo);
+    auto* appearanceForm = makeGroup(QCoreApplication::translate("SettingsDialog", "Appearance"), quickWindowTab);
+    appearanceForm->addRow(QCoreApplication::translate("SettingsDialog", "Quick window font"), fontLayout);
+    appearanceForm->addRow(QCoreApplication::translate("SettingsDialog", "Window position"), positionLayout);
+    appearanceForm->addRow(QCoreApplication::translate("SettingsDialog", "Opacity"), opacityLayout);
+    appearanceForm->addRow(QCoreApplication::translate("SettingsDialog", "Corners"), m_cornerCombo);
     quickWindowTab->addStretch(1);
 
-    auto* behaviorTab = makeTab(uiText("Behavior", "동작"));
-    auto* behaviorForm = makeGroup(uiText("Behavior", "동작"), behaviorTab);
-    behaviorForm->addRow(uiText("Keep search", "검색 유지"), m_reopenRetentionSpin);
-    behaviorForm->addRow(uiText("Auto sync", "자동 동기화"), m_autoSyncIntervalSpin);
+    auto* behaviorTab = makeTab(QCoreApplication::translate("SettingsDialog", "Behavior"));
+    auto* behaviorForm = makeGroup(QCoreApplication::translate("SettingsDialog", "Behavior"), behaviorTab);
+    behaviorForm->addRow(QCoreApplication::translate("SettingsDialog", "Keep search"), m_reopenRetentionSpin);
+    behaviorForm->addRow(QCoreApplication::translate("SettingsDialog", "Auto sync"), m_autoSyncIntervalSpin);
     behaviorForm->addRow(m_closeOnFocusLossCheck);
     behaviorForm->addRow(m_notifyOnCopyCheck);
 
-    auto* securityForm = makeGroup(uiText("Security and Startup", "보안/시작"), behaviorTab);
+    auto* securityForm = makeGroup(QCoreApplication::translate("SettingsDialog", "Security and Startup"), behaviorTab);
     securityForm->addRow(m_credentialSessionStorageCheck);
     securityForm->addRow(m_verifySessionBeforeCopyCheck);
     securityForm->addRow(m_startOnLoginCheck);
@@ -467,7 +456,7 @@ SettingsDialog::SettingsDialog(QWidget* parent)
     updateRowLayout->setContentsMargins(0, 0, 0, 0);
     updateRowLayout->setSpacing(8);
     auto* versionLabel = new QLabel(
-        uiText("Current version: v%1", "현재 버전: v%1").arg(QCoreApplication::applicationVersion()),
+        QCoreApplication::translate("SettingsDialog", "Current version: v%1").arg(QCoreApplication::applicationVersion()),
         this);
     versionLabel->setObjectName("settingsNote");
     updateRowLayout->addWidget(versionLabel);
@@ -479,16 +468,16 @@ SettingsDialog::SettingsDialog(QWidget* parent)
     securityForm->addRow(m_resetButton);
     behaviorTab->addStretch(1);
 
-    auto* bitwardenTab = makeTab(uiText("Bitwarden CLI", "Bitwarden CLI"));
-    auto* bitwardenForm = makeGroup(uiText("Bitwarden CLI", "Bitwarden CLI"), bitwardenTab);
-    bitwardenForm->addRow(uiText("bw.exe location", "bw.exe 위치"), bwLayout);
+    auto* bitwardenTab = makeTab(QCoreApplication::translate("SettingsDialog", "Bitwarden CLI"));
+    auto* bitwardenForm = makeGroup(QCoreApplication::translate("SettingsDialog", "Bitwarden CLI"), bitwardenTab);
+    bitwardenForm->addRow(QCoreApplication::translate("SettingsDialog", "bw.exe location"), bwLayout);
     bitwardenTab->addWidget(note);
     bitwardenTab->addWidget(cliDocs);
     bitwardenTab->addStretch(1);
 
-    auto* protonPassTab = makeTab(uiText("Proton Pass CLI", "Proton Pass CLI"));
-    auto* protonPassForm = makeGroup(uiText("Proton Pass CLI", "Proton Pass CLI"), protonPassTab);
-    protonPassForm->addRow(uiText("pass-cli location", "pass-cli 위치"), protonPassLayout);
+    auto* protonPassTab = makeTab(QCoreApplication::translate("SettingsDialog", "Proton Pass CLI"));
+    auto* protonPassForm = makeGroup(QCoreApplication::translate("SettingsDialog", "Proton Pass CLI"), protonPassTab);
+    protonPassForm->addRow(QCoreApplication::translate("SettingsDialog", "pass-cli location"), protonPassLayout);
     protonPassTab->addWidget(protonNote);
     protonPassTab->addWidget(protonCliDocs);
     protonPassTab->addStretch(1);
@@ -501,7 +490,7 @@ SettingsDialog::SettingsDialog(QWidget* parent)
     auto* closeIconButton = new QPushButton(QStringLiteral("\u00D7"), this);
     closeIconButton->setObjectName("settingsCloseIconButton");
     closeIconButton->setCursor(Qt::PointingHandCursor);
-    closeIconButton->setToolTip(uiText("Cancel", "취소"));
+    closeIconButton->setToolTip(QCoreApplication::translate("SettingsDialog", "Cancel"));
     connect(closeIconButton, &QPushButton::clicked, this, &QDialog::reject);
     titleBar->addWidget(titleLabel);
     titleBar->addStretch(1);
@@ -658,9 +647,9 @@ void SettingsDialog::chooseBwProgram()
 {
     const QString path = QFileDialog::getOpenFileName(
         this,
-        uiText("Select Bitwarden CLI", "Bitwarden CLI 선택"),
+        QCoreApplication::translate("SettingsDialog", "Select Bitwarden CLI"),
         m_bwPathEdit->text(),
-        uiText("Bitwarden CLI (bw.exe bw);;All files (*)", "Bitwarden CLI (bw.exe bw);;모든 파일 (*)"));
+        QCoreApplication::translate("SettingsDialog", "Bitwarden CLI (bw.exe bw);;All files (*)"));
 
     if (!path.isEmpty())
         m_bwPathEdit->setText(path);
@@ -670,9 +659,9 @@ void SettingsDialog::chooseProtonPassProgram()
 {
     const QString path = QFileDialog::getOpenFileName(
         this,
-        uiText("Select Proton Pass CLI", "Proton Pass CLI 선택"),
+        QCoreApplication::translate("SettingsDialog", "Select Proton Pass CLI"),
         m_protonPassPathEdit->text(),
-        uiText("Proton Pass CLI (pass-cli.exe pass-cli);;All files (*)", "Proton Pass CLI (pass-cli.exe pass-cli);;모든 파일 (*)"));
+        QCoreApplication::translate("SettingsDialog", "Proton Pass CLI (pass-cli.exe pass-cli);;All files (*)"));
 
     if (!path.isEmpty())
         m_protonPassPathEdit->setText(path);
@@ -701,9 +690,8 @@ void SettingsDialog::requestReset()
 {
     const QMessageBox::StandardButton answer = QMessageBox::warning(
         this,
-        uiText("Reset peekpass", "peekpass 초기화"),
-        uiText("This logs out installed Bitwarden and Proton Pass CLIs, clears local peekpass settings, cached data, Windows secure sessions, and Windows startup registration. The app will close and show its first-run state when opened again. Continue?",
-               "설치된 Bitwarden 및 Proton Pass CLI에서 로그아웃하고, 로컬 peekpass 설정, 캐시 데이터, Windows 보안 세션, Windows 자동 시작 항목을 지웁니다. 앱은 종료되며 다음 실행에서 첫 화면이 표시됩니다. 계속할까요?"),
+        QCoreApplication::translate("SettingsDialog", "Reset peekpass"),
+        QCoreApplication::translate("SettingsDialog", "This logs out installed Bitwarden and Proton Pass CLIs, clears local peekpass settings, cached data, Windows secure sessions, and Windows startup registration. The app will close and show its first-run state when opened again. Continue?"),
         QMessageBox::Yes | QMessageBox::Cancel,
         QMessageBox::Cancel);
     if (answer != QMessageBox::Yes)
@@ -718,8 +706,8 @@ void SettingsDialog::saveAndAccept()
     if (m_hotkeyEdit->keySequence().isEmpty()) {
         QMessageBox::warning(
             this,
-            uiText("Hotkey", "단축키"),
-            uiText("Choose a quick access hotkey first.", "빠른 액세스 단축키를 먼저 선택하세요."));
+            QCoreApplication::translate("SettingsDialog", "Hotkey"),
+            QCoreApplication::translate("SettingsDialog", "Choose a quick access hotkey first."));
         return;
     }
 
@@ -727,7 +715,7 @@ void SettingsDialog::saveAndAccept()
     if (!WinHotkey::isSupportedHotkey(m_hotkeyEdit->keySequence(), &hotkeyError)) {
         QMessageBox::warning(
             this,
-            uiText("Hotkey", "단축키"),
+            QCoreApplication::translate("SettingsDialog", "Hotkey"),
             hotkeyError);
         return;
     }
@@ -738,10 +726,9 @@ void SettingsDialog::saveAndAccept()
         if (!AppSettings::setStartOnLoginEnabled(startOnLogin, &startupError)) {
             QMessageBox::warning(
                 this,
-                uiText("Windows startup", "Windows 자동 시작"),
+                QCoreApplication::translate("SettingsDialog", "Windows startup"),
                 QString("%1\n\n%2")
-                    .arg(uiText("Could not update Windows startup registration.",
-                             "Windows 자동 시작 등록을 변경하지 못했습니다."),
+                    .arg(QCoreApplication::translate("SettingsDialog", "Could not update Windows startup registration."),
                         startupError));
             m_startOnLoginCheck->setChecked(AppSettings::startOnLoginEnabled());
             return;
@@ -1211,33 +1198,40 @@ void SettingsDialog::updateShortcutGuide()
     if (!m_shortcutsLabel)
         return;
 
-    const QString selectedLanguage = m_languageCombo
-        ? m_languageCombo->currentData().toString().trimmed().toLower()
-        : AppSettings::language();
-    const bool previewKorean = selectedLanguage.startsWith(QStringLiteral("ko"));
+    // The language selection is a preview until Settings is applied.
+    QTranslator preview;
+    I18n::loadTranslator(preview, m_languageCombo->currentData().toString());
+    const auto text = [&preview](const char* source) {
+        const QString translated = preview.translate("SettingsDialog", source);
+        return translated.isNull() ? QString::fromUtf8(source) : translated;
+    };
 
     const QString hotkey = m_hotkeyEdit->keySequence().isEmpty()
-        ? (previewKorean ? QStringLiteral("미지정") : QStringLiteral("Not set"))
+        ? text(QT_TRANSLATE_NOOP("SettingsDialog", "Not set"))
         : m_hotkeyEdit->keySequence().toString(QKeySequence::NativeText);
-
     const bool bitwardenStyle = m_shortcutPresetCombo
         && m_shortcutPresetCombo->currentData().toString() == QStringLiteral("bitwarden");
-    QString guide;
-    if (previewKorean) {
-        guide = bitwardenStyle
-            ? QStringLiteral("단축키 세트: Bitwarden\n빠른 액세스: %1\nEnter: 비밀번호 복사\nCtrl+Enter: 사용자 이름 복사\nAlt+T: TOTP 복사\nCtrl+Shift+O: 상세보기\nCtrl+R: 동기화\nCtrl+,: 설정\nEsc: 닫기")
-            : QStringLiteral("단축키 세트: 1Password\n빠른 액세스: %1\nCtrl+C: 사용자 이름 복사\nCtrl+Shift+C: 비밀번호 복사\nCtrl+Alt+C: TOTP 복사\nCtrl+Shift+O: 상세보기\nCtrl+R: 동기화\nCtrl+,: 설정\nEsc: 닫기");
-    } else if (selectedLanguage == QStringLiteral("en")) {
-        guide = bitwardenStyle
-            ? QStringLiteral("Shortcut set: Bitwarden\nQuick access: %1\nEnter: Copy password\nCtrl+Enter: Copy username\nAlt+T: Copy TOTP\nCtrl+Shift+O: Details\nCtrl+R: Sync\nCtrl+,: Settings\nEsc: Close")
-            : QStringLiteral("Shortcut set: 1Password\nQuick access: %1\nCtrl+C: Copy username\nCtrl+Shift+C: Copy password\nCtrl+Alt+C: Copy TOTP\nCtrl+Shift+O: Details\nCtrl+R: Sync\nCtrl+,: Settings\nEsc: Close");
-    } else {
-        guide = bitwardenStyle
-            ? uiText("Shortcut set: Bitwarden\nQuick access: %1\nEnter: Copy password\nCtrl+Enter: Copy username\nAlt+T: Copy TOTP\nCtrl+Shift+O: Details\nCtrl+R: Sync\nCtrl+,: Settings\nEsc: Close",
-                     "단축키 세트: Bitwarden\n빠른 액세스: %1\nEnter: 비밀번호 복사\nCtrl+Enter: 사용자 이름 복사\nAlt+T: TOTP 복사\nCtrl+Shift+O: 상세보기\nCtrl+R: 동기화\nCtrl+,: 설정\nEsc: 닫기")
-            : uiText("Shortcut set: 1Password\nQuick access: %1\nCtrl+C: Copy username\nCtrl+Shift+C: Copy password\nCtrl+Alt+C: Copy TOTP\nCtrl+Shift+O: Details\nCtrl+R: Sync\nCtrl+,: Settings\nEsc: Close",
-                     "단축키 세트: 1Password\n빠른 액세스: %1\nCtrl+C: 사용자 이름 복사\nCtrl+Shift+C: 비밀번호 복사\nCtrl+Alt+C: TOTP 복사\nCtrl+Shift+O: 상세보기\nCtrl+R: 동기화\nCtrl+,: 설정\nEsc: 닫기");
-    }
+    const char* guide = bitwardenStyle
+        ? QT_TRANSLATE_NOOP("SettingsDialog",
+              "Shortcut set: Bitwarden\n"
+              "Quick access: %1\n"
+              "Enter: Copy password\n"
+              "Ctrl+Enter: Copy username\n"
+              "Alt+T: Copy TOTP\n"
+              "Ctrl+Shift+O: Details\n"
+              "Ctrl+R: Sync\n"
+              "Ctrl+,: Settings\n"
+              "Esc: Close")
+        : QT_TRANSLATE_NOOP("SettingsDialog",
+              "Shortcut set: 1Password\n"
+              "Quick access: %1\n"
+              "Ctrl+C: Copy username\n"
+              "Ctrl+Shift+C: Copy password\n"
+              "Ctrl+Alt+C: Copy TOTP\n"
+              "Ctrl+Shift+O: Details\n"
+              "Ctrl+R: Sync\n"
+              "Ctrl+,: Settings\n"
+              "Esc: Close");
 
-    m_shortcutsLabel->setText(guide.arg(hotkey));
+    m_shortcutsLabel->setText(text(guide).arg(hotkey));
 }

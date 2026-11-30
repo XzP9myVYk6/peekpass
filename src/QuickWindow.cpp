@@ -1,7 +1,6 @@
 #include "QuickWindow.h"
 
 #include "AppSettings.h"
-#include "I18n.h"
 #include "ItemDetailDialog.h"
 #include "SettingsDialog.h"
 
@@ -56,11 +55,6 @@ namespace
 constexpr int ItemIdRole = Qt::UserRole;
 constexpr int FaviconHostRole = Qt::UserRole + 2;
 constexpr int MaxRecentItems = 30;
-
-QString uiText(const char* ko, const char* en)
-{
-    return I18n::translate("QuickWindow", en, ko);
-}
 
 bool isLightTheme()
 {
@@ -425,7 +419,7 @@ QString defaultServerUrlForMode(const QString& mode)
 
 QString displayName(const VaultItem& item)
 {
-    const QString name = item.name.isEmpty() ? uiText("(이름 없는 항목)", "(unnamed item)") : item.name;
+    const QString name = item.name.isEmpty() ? QCoreApplication::translate("QuickWindow", "(unnamed item)") : item.name;
     QStringList fields;
 
     if (AppSettings::showResultUsername() && !item.username.isEmpty())
@@ -628,7 +622,7 @@ QuickWindow::QuickWindow(QWidget* parent, PasswordManager::ProviderFactory facto
     m_search = new QLineEdit(this);
     m_search->setObjectName("searchEdit");
     m_search->setClearButtonEnabled(true);
-    m_search->setPlaceholderText(uiText("비밀번호 검색", "Password search"));
+    m_search->setPlaceholderText(QCoreApplication::translate("QuickWindow", "Password search"));
     m_searchIconAction = m_search->addAction(makeSearchIcon(), QLineEdit::LeadingPosition);
     m_search->installEventFilter(this);
 
@@ -848,11 +842,11 @@ QuickWindow::QuickWindow(QWidget* parent, PasswordManager::ProviderFactory facto
         QMenu menu(this);
         menu.setStyleSheet(menuStyle());
 
-        QAction* detailsAction = menu.addAction(uiText("상세보기", "Details"));
+        QAction* detailsAction = menu.addAction(QCoreApplication::translate("QuickWindow", "Details"));
         menu.addSeparator();
-        QAction* copyPasswordAction = menu.addAction(uiText("비밀번호 복사", "Copy password"));
-        QAction* copyUsernameAction = menu.addAction(uiText("사용자 이름 복사", "Copy username"));
-        QAction* copyTotpAction = menu.addAction(uiText("TOTP 복사", "Copy TOTP"));
+        QAction* copyPasswordAction = menu.addAction(QCoreApplication::translate("QuickWindow", "Copy password"));
+        QAction* copyUsernameAction = menu.addAction(QCoreApplication::translate("QuickWindow", "Copy username"));
+        QAction* copyTotpAction = menu.addAction(QCoreApplication::translate("QuickWindow", "Copy TOTP"));
 
         if (cached) {
             copyPasswordAction->setEnabled(!cached->password.isEmpty());
@@ -866,7 +860,7 @@ QuickWindow::QuickWindow(QWidget* parent, PasswordManager::ProviderFactory facto
         });
         if (hasWebsite) {
             menu.addSeparator();
-            openWebsiteAction = menu.addAction(uiText("웹사이트 열기", "Open website"));
+            openWebsiteAction = menu.addAction(QCoreApplication::translate("QuickWindow", "Open website"));
         }
 
         QAction* selectedAction = menu.exec(m_list->viewport()->mapToGlobal(position));
@@ -1046,7 +1040,7 @@ QuickWindow::QuickWindow(QWidget* parent, PasswordManager::ProviderFactory facto
     });
     connect(&m_session, &VaultSession::syncFinished, this, [this] {
         if (isVisible()) {
-            const auto message = uiText("동기화 완료", "Sync complete");
+            const auto message = QCoreApplication::translate("QuickWindow", "Sync complete");
             setStatus(message);
             QTimer::singleShot(1400, this, [this, message] {
                 if (!m_session.working() && (m_status->text() == message
@@ -1054,7 +1048,7 @@ QuickWindow::QuickWindow(QWidget* parent, PasswordManager::ProviderFactory facto
                     setStatus({});
             });
         } else if (m_notificationCallback) {
-            m_notificationCallback(uiText("보관함 동기화를 완료했습니다.", "Vault sync complete."));
+            m_notificationCallback(QCoreApplication::translate("QuickWindow", "Vault sync complete."));
         }
     });
     connect(&m_session, &VaultSession::resetFinished, this, [this] {
@@ -1103,7 +1097,7 @@ void QuickWindow::applySettings()
     applyStyle();
     updateAuthTexts();
     if (m_authMode == AuthMode::None)
-        m_search->setPlaceholderText(uiText("비밀번호 검색", "Password search"));
+        m_search->setPlaceholderText(QCoreApplication::translate("QuickWindow", "Password search"));
     m_search->setVisible(m_authMode == AuthMode::None);
     m_footer->setVisible(m_authMode == AuthMode::None && AppSettings::showShortcutHints());
     setWindowOpacity(m_authMode == AuthMode::None ? AppSettings::windowOpacity() : 1.0);
@@ -1549,8 +1543,8 @@ void QuickWindow::resetApplicationData()
     m_footer->hide();
     setWindowOpacity(1.0);
     m_session.resetAll();
-    m_search->setPlaceholderText(uiText("peekpass 초기화 중...", "Resetting peekpass..."));
-    setBusy(true, uiText("로그아웃 및 로컬 데이터 삭제 중...", "Signing out and clearing local data..."));
+    m_search->setPlaceholderText(QCoreApplication::translate("QuickWindow", "Resetting peekpass..."));
+    setBusy(true, QCoreApplication::translate("QuickWindow", "Signing out and clearing local data..."));
     moveToConfiguredPosition();
     show();
     raise();
@@ -1662,7 +1656,7 @@ void QuickWindow::updateAuthTexts()
     m_authServer->clear();
     m_authServer->addItem("bitwarden.com", "com");
     m_authServer->addItem("bitwarden.eu", "eu");
-    m_authServer->addItem(uiText("사용자 지정", "Custom"), "custom");
+    m_authServer->addItem(QCoreApplication::translate("QuickWindow", "Custom"), "custom");
 
     QString serverMode = currentServer.isEmpty() ? AppSettings::bitwardenServerMode() : currentServer;
     int serverIndex = m_authServer->findData(serverMode);
@@ -1672,27 +1666,27 @@ void QuickWindow::updateAuthTexts()
 
     const QString currentMethod = m_authMethod->currentData().toString();
     m_authMethod->clear();
-    m_authMethod->addItem(uiText("없음", "None"), QString());
-    m_authMethod->addItem(uiText("인증 앱", "Authenticator app"), "0");
-    m_authMethod->addItem(uiText("이메일", "Email"), "1");
-    m_authMethod->addItem(uiText("YubiKey OTP", "YubiKey OTP"), "3");
+    m_authMethod->addItem(QCoreApplication::translate("QuickWindow", "None"), QString());
+    m_authMethod->addItem(QCoreApplication::translate("QuickWindow", "Authenticator app"), "0");
+    m_authMethod->addItem(QCoreApplication::translate("QuickWindow", "Email"), "1");
+    m_authMethod->addItem(QCoreApplication::translate("QuickWindow", "YubiKey OTP"), "3");
 
     const int methodIndex = m_authMethod->findData(currentMethod);
     m_authMethod->setCurrentIndex(methodIndex >= 0 ? methodIndex : 0);
 
-    m_authPasswordManagerLabel->setText(uiText(u8"\uBE44\uBC00\uBC88\uD638 \uAD00\uB9AC\uC790", "Password manager"));
-    m_authAccountLabel->setText(uiText("계정", "Account"));
-    m_authServerLabel->setText(uiText("서버", "Server"));
-    m_authEmailLabel->setText(uiText("이메일", "Email"));
+    m_authPasswordManagerLabel->setText(QCoreApplication::translate("QuickWindow", "Password manager"));
+    m_authAccountLabel->setText(QCoreApplication::translate("QuickWindow", "Account"));
+    m_authServerLabel->setText(QCoreApplication::translate("QuickWindow", "Server"));
+    m_authEmailLabel->setText(QCoreApplication::translate("QuickWindow", "Email"));
     m_authPasswordLabel->setText(auth.passwordLabel);
-    m_authMethodLabel->setText(uiText("2단계 방식", "Two-step method"));
-    m_authCodeLabel->setText(uiText("2단계 코드", "Two-factor code"));
+    m_authMethodLabel->setText(QCoreApplication::translate("QuickWindow", "Two-step method"));
+    m_authCodeLabel->setText(QCoreApplication::translate("QuickWindow", "Two-factor code"));
     m_authCustomServer->setPlaceholderText("https://your.bitwarden.example.com");
     if (auth.showsServerSelector && m_authCustomServer->text().trimmed().isEmpty())
         m_authCustomServer->setText(AppSettings::customBitwardenServerUrl());
     m_authEmail->setPlaceholderText("name@example.com");
-    m_authCode->setPlaceholderText(uiText("필요한 경우에만 입력", "Only if required"));
-    m_authCancel->setText(uiText("취소", "Cancel"));
+    m_authCode->setPlaceholderText(QCoreApplication::translate("QuickWindow", "Only if required"));
+    m_authCancel->setText(QCoreApplication::translate("QuickWindow", "Cancel"));
 
     m_authTitle->setText(auth.title);
     m_authNote->setText(auth.note);
@@ -1770,18 +1764,18 @@ void QuickWindow::updateFooter()
     const QString totpShortcut = bitwardenStyle ? QStringLiteral("Alt+T") : QStringLiteral("Ctrl+Alt+C");
 
     int column = 0;
-    column = addShortcut(0, column, usernameShortcut, uiText("아이디", "Username"));
-    column = addShortcut(0, column, passwordShortcut, uiText("비밀번호", "Password"));
+    column = addShortcut(0, column, usernameShortcut, QCoreApplication::translate("QuickWindow", "Username"));
+    column = addShortcut(0, column, passwordShortcut, QCoreApplication::translate("QuickWindow", "Password"));
     column = addShortcut(0, column, totpShortcut, QStringLiteral("OTP"));
-    addShortcut(0, column, "Ctrl+Shift+O", uiText("상세", "Details"));
+    addShortcut(0, column, "Ctrl+Shift+O", QCoreApplication::translate("QuickWindow", "Details"));
 
     column = 0;
-    column = addShortcut(1, column, "Esc", uiText("숨기기", "Hide"));
-    column = addShortcut(1, column, "Ctrl+,", uiText("설정", "Settings"));
+    column = addShortcut(1, column, "Esc", QCoreApplication::translate("QuickWindow", "Hide"));
+    column = addShortcut(1, column, "Ctrl+,", QCoreApplication::translate("QuickWindow", "Settings"));
     addShortcut(1,
         column,
         "Ctrl+R",
-        m_session.syncing() ? uiText("동기화 중...", "Syncing...") : uiText("동기화", "Sync"),
+        m_session.syncing() ? QCoreApplication::translate("QuickWindow", "Syncing...") : QCoreApplication::translate("QuickWindow", "Sync"),
         m_session.syncing()
             ? (isLightTheme() ? QStringLiteral("#57606a") : QStringLiteral("#aeb4bf"))
             : QString());
@@ -1980,7 +1974,7 @@ void QuickWindow::startSearch(const QString& keyword)
     if (m_list->count() > 0)
         setStatus({});
     else
-        setStatus(uiText("검색 결과 없음", "No matches"));
+        setStatus(QCoreApplication::translate("QuickWindow", "No matches"));
 
     updateFooter();
     updateWindowSize();
@@ -2181,7 +2175,7 @@ void QuickWindow::showAuthPanel(AuthMode mode)
     const VaultAuthDescriptor auth = currentAuthDescriptor();
     const bool customServer = m_authServer->currentData().toString() == "custom";
     const QString accountText = m_session.userEmail().isEmpty()
-        ? uiText("로그인된 계정", "Signed-in account")
+        ? QCoreApplication::translate("QuickWindow", "Signed-in account")
         : m_session.userEmail();
 
     m_authAccount->setText(accountText);
@@ -2238,7 +2232,7 @@ void QuickWindow::hideAuthPanel()
         m_authCode->clear();
     if (m_search) {
         m_search->setVisible(true);
-        m_search->setPlaceholderText(uiText("비밀번호 검색", "Password search"));
+        m_search->setPlaceholderText(QCoreApplication::translate("QuickWindow", "Password search"));
     }
     if (m_footer)
         m_footer->setVisible(AppSettings::showShortcutHints());
@@ -2464,8 +2458,7 @@ void QuickWindow::submitAuth()
     const QString code = m_authCode->text();
 
     if (loginMode && auth.showsServerSelector && serverUrl.isEmpty()) {
-        setStatus(uiText("사용자 지정 서버 주소를 입력하세요.",
-                         "Enter the custom server URL."));
+        setStatus(QCoreApplication::translate("QuickWindow", "Enter the custom server URL."));
         m_authCustomServer->setFocus();
         password.fill(QChar('\0'));
         return;
@@ -2486,17 +2479,17 @@ void QuickWindow::submitAuth()
 
 void QuickWindow::copyPassword(QListWidgetItem* item)
 {
-    copyItem(item, ItemAction::Field::Password, uiText("비밀번호를 복사했습니다. (30초 후 자동 삭제)", "Password copied. (Clears in 30s)"));
+    copyItem(item, ItemAction::Field::Password, QCoreApplication::translate("QuickWindow", "Password copied. (Clears in 30s)"));
 }
 
 void QuickWindow::copyUsername(QListWidgetItem* item)
 {
-    copyItem(item, ItemAction::Field::Username, uiText("사용자 이름을 복사했습니다.", "Username copied."));
+    copyItem(item, ItemAction::Field::Username, QCoreApplication::translate("QuickWindow", "Username copied."));
 }
 
 void QuickWindow::copyTotp(QListWidgetItem* item)
 {
-    copyItem(item, ItemAction::Field::Totp, uiText("TOTP 코드를 복사했습니다. (30초 후 자동 삭제)", "TOTP code copied. (Clears in 30s)"));
+    copyItem(item, ItemAction::Field::Totp, QCoreApplication::translate("QuickWindow", "TOTP code copied. (Clears in 30s)"));
 }
 
 void QuickWindow::copyItem(QListWidgetItem* row, ItemAction::Field field, const QString& message)
@@ -2517,7 +2510,7 @@ void QuickWindow::copyItem(QListWidgetItem* row, ItemAction::Field field, const 
         hide();
         if (AppSettings::notifyOnCopyEnabled() && m_notificationCallback)
             m_notificationCallback(field == ItemAction::Field::Username && result.sensitive
-                ? uiText("항목 값을 복사했습니다. (30초 후 자동 삭제)", "Value copied. (Clears in 30s)") : message);
+                ? QCoreApplication::translate("QuickWindow", "Value copied. (Clears in 30s)") : message);
     });
 }
 
@@ -2628,7 +2621,7 @@ void QuickWindow::setStatus(const QString& message)
             if (searchMessage.size() > MaxSearchPlaceholderLength)
                 searchMessage = searchMessage.left(MaxSearchPlaceholderLength - 3).trimmed() + QStringLiteral("...");
             m_search->setPlaceholderText(compactMessage.isEmpty()
-                    ? uiText("비밀번호 검색", "Password search")
+                    ? QCoreApplication::translate("QuickWindow", "Password search")
                     : searchMessage);
             m_search->setToolTip(cleanMessage == compactMessage ? QString() : cleanMessage);
             m_status->clear();
@@ -2637,7 +2630,7 @@ void QuickWindow::setStatus(const QString& message)
             return;
         }
 
-        m_search->setPlaceholderText(uiText("비밀번호 검색", "Password search"));
+        m_search->setPlaceholderText(QCoreApplication::translate("QuickWindow", "Password search"));
         m_search->setToolTip(QString());
     }
 

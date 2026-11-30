@@ -1,8 +1,6 @@
 #include "BwClient.h"
 
 #include "AppSettings.h"
-#include "I18n.h"
-
 #include <QCoreApplication>
 #include <QDir>
 #include <QFileInfo>
@@ -51,15 +49,15 @@ QString itemTypeName(int type)
 {
     switch (type) {
     case 1:
-        return I18n::translate("BwClient", "Login", "로그인");
+        return QCoreApplication::translate("BwClient", "Login");
     case 2:
-        return I18n::translate("BwClient", "Secure note", "보안 메모");
+        return QCoreApplication::translate("BwClient", "Secure note");
     case 3:
-        return I18n::translate("BwClient", "Card", "카드");
+        return QCoreApplication::translate("BwClient", "Card");
     case 4:
-        return I18n::translate("BwClient", "Identity", "신원");
+        return QCoreApplication::translate("BwClient", "Identity");
     case 5:
-        return I18n::translate("BwClient", "SSH key", "SSH 키");
+        return QCoreApplication::translate("BwClient", "SSH key");
     default:
         return QString::number(type);
     }
@@ -271,11 +269,6 @@ void deleteStoredSession()
 }
 #endif
 
-QString uiText(const char* ko, const char* en)
-{
-    return I18n::translate("BwClient", en, ko);
-}
-
 }
 
 BwClient::BwClient()
@@ -350,8 +343,7 @@ bool BwClient::isAvailable(QString* errorMessage) const
 
     setError(errorMessage,
         QString("%1\n\n%2")
-            .arg(uiText("Bitwarden CLI를 찾지 못했거나 실행하지 못했습니다.",
-                         "Bitwarden CLI was not found or could not run."),
+            .arg(QCoreApplication::translate("BwClient", "Bitwarden CLI was not found or could not run."),
                 result.errorMessage));
     return false;
 }
@@ -372,8 +364,7 @@ VaultStatusInfo BwClient::statusInfo(QString* errorMessage)
     const QJsonDocument document = QJsonDocument::fromJson(result.stdOut, &parseError);
 
     if (parseError.error != QJsonParseError::NoError || !document.isObject()) {
-        setError(errorMessage, uiText("Bitwarden 상태를 해석하지 못했습니다: %1",
-                                      "Could not parse Bitwarden status: %1")
+        setError(errorMessage, QCoreApplication::translate("BwClient", "Could not parse Bitwarden status: %1")
                 .arg(parseError.errorString()));
         return info;
     }
@@ -393,8 +384,7 @@ VaultStatusInfo BwClient::statusInfo(QString* errorMessage)
     } else if (value == "unlocked") {
         info.status = VaultStatus::Unlocked;
     } else {
-        setError(errorMessage, uiText("알 수 없는 Bitwarden 상태입니다: %1",
-                                      "Unknown Bitwarden status: %1")
+        setError(errorMessage, QCoreApplication::translate("BwClient", "Unknown Bitwarden status: %1")
                 .arg(value));
     }
 
@@ -410,8 +400,7 @@ bool BwClient::configureServer(const QString& serverUrl, QString* errorMessage)
 {
     const QString trimmedServerUrl = serverUrl.trimmed();
     if (trimmedServerUrl.isEmpty()) {
-        setError(errorMessage, uiText("Bitwarden 서버 주소를 선택하세요.",
-                                      "Choose a Bitwarden server."));
+        setError(errorMessage, QCoreApplication::translate("BwClient", "Choose a Bitwarden server."));
         return false;
     }
 
@@ -429,8 +418,7 @@ bool BwClient::configureServer(const QString& serverUrl, QString* errorMessage)
 
 bool BwClient::startExternalLogin(QString* errorMessage) const
 {
-    setError(errorMessage, uiText("Bitwarden은 브라우저 로그인을 지원하지 않습니다. 이메일과 마스터 비밀번호로 로그인하세요.",
-                                  "Bitwarden does not support browser sign-in. Log in with your email and master password."));
+    setError(errorMessage, QCoreApplication::translate("BwClient", "Bitwarden does not support browser sign-in. Log in with your email and master password."));
     return false;
 }
 
@@ -452,15 +440,13 @@ bool BwClient::loginWithCredentials(const VaultCredentials& credentials, QString
 
     if (trimmedEmail.isEmpty() || passwordCopy.isEmpty()) {
         passwordCopy.fill(QChar('\0'));
-        setError(errorMessage, uiText("이메일과 마스터 비밀번호를 입력하세요.",
-                                      "Enter your email and master password."));
+        setError(errorMessage, QCoreApplication::translate("BwClient", "Enter your email and master password."));
         return false;
     }
 
     if (!trimmedCode.isEmpty() && trimmedMethod.isEmpty()) {
         passwordCopy.fill(QChar('\0'));
-        setError(errorMessage, uiText("2단계 코드를 입력한 경우 2단계 방식도 선택하세요.",
-                                      "Choose a two-step method when entering a two-step code."));
+        setError(errorMessage, QCoreApplication::translate("BwClient", "Choose a two-step method when entering a two-step code."));
         return false;
     }
 
@@ -496,8 +482,7 @@ bool BwClient::loginWithCredentials(const VaultCredentials& credentials, QString
     const QString session = trimmedUtf8(result.stdOut);
     result.stdOut.fill('\0');
     if (session.isEmpty()) {
-        setError(errorMessage, uiText("Bitwarden CLI가 세션 키를 반환하지 않았습니다.",
-                                      "Bitwarden CLI did not return a session key."));
+        setError(errorMessage, QCoreApplication::translate("BwClient", "Bitwarden CLI did not return a session key."));
         return false;
     }
 
@@ -541,8 +526,7 @@ bool BwClient::unlockWithPassword(const QString& password, QString* errorMessage
     const QString session = trimmedUtf8(result.stdOut);
     result.stdOut.fill('\0');
     if (session.isEmpty()) {
-        setError(errorMessage, uiText("Bitwarden CLI가 세션 키를 반환하지 않았습니다.",
-                                      "Bitwarden CLI did not return a session key."));
+        setError(errorMessage, QCoreApplication::translate("BwClient", "Bitwarden CLI did not return a session key."));
         return false;
     }
 
@@ -632,8 +616,7 @@ QVector<VaultItem> BwClient::listItems(QString* errorMessage) const
     const QJsonDocument document = QJsonDocument::fromJson(result.stdOut, &parseError);
 
     if (parseError.error != QJsonParseError::NoError || !document.isArray()) {
-        setError(errorMessage, uiText("Bitwarden 검색 결과를 해석하지 못했습니다: %1",
-                                      "Could not parse Bitwarden search results: %1")
+        setError(errorMessage, QCoreApplication::translate("BwClient", "Could not parse Bitwarden search results: %1")
                 .arg(parseError.errorString()));
         return items;
     }
@@ -680,8 +663,7 @@ QString BwClient::getUsername(const QString& itemId, QString* errorMessage) cons
     const QJsonDocument document = QJsonDocument::fromJson(result.stdOut, &parseError);
 
     if (parseError.error != QJsonParseError::NoError || !document.isObject()) {
-        setError(errorMessage, uiText("Bitwarden 항목을 해석하지 못했습니다: %1",
-                                      "Could not parse Bitwarden item: %1")
+        setError(errorMessage, QCoreApplication::translate("BwClient", "Could not parse Bitwarden item: %1")
                 .arg(parseError.errorString()));
         return {};
     }
@@ -721,8 +703,7 @@ VaultItem BwClient::getItem(const QString& itemId, QString* errorMessage) const
     const QJsonDocument document = QJsonDocument::fromJson(result.stdOut, &parseError);
 
     if (parseError.error != QJsonParseError::NoError || !document.isObject()) {
-        setError(errorMessage, uiText("Bitwarden 항목을 해석하지 못했습니다: %1",
-                                      "Could not parse Bitwarden item: %1")
+        setError(errorMessage, QCoreApplication::translate("BwClient", "Could not parse Bitwarden item: %1")
                 .arg(parseError.errorString()));
         return details;
     }

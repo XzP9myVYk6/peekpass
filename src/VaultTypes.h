@@ -172,6 +172,7 @@ struct VaultDetailSection
     QString title;
     QVector<VaultDetailField> fields;
     bool searchable = true;
+    bool providerMetadata = false;
 
     void scrub()
     {

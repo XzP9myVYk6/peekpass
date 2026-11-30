@@ -1,7 +1,5 @@
 #include "I18n.h"
 
-#include "AppSettings.h"
-
 #include <QCoreApplication>
 #include <QDir>
 #include <QLibraryInfo>
@@ -57,15 +55,6 @@ QStringList translationDirectories()
 
 namespace I18n
 {
-QString translate(const char* context, const char* sourceText, const char* koreanFallback)
-{
-    const QString translated = QCoreApplication::translate(context, sourceText);
-    if (translated == QLatin1String(sourceText) && koreanFallback && AppSettings::isKorean())
-        return QString::fromUtf8(koreanFallback);
-
-    return translated;
-}
-
 QStringList availableLanguageCodes()
 {
     QSet<QString> codes;
@@ -111,25 +100,32 @@ QString languageName(const QString& languageCode)
     return code;
 }
 
-bool installTranslator(QCoreApplication& app, QTranslator& translator, const QString& languageCode)
+bool loadTranslator(QTranslator& translator, const QString& languageCode)
 {
-    app.removeTranslator(&translator);
-
     const QString code = normalizedLanguageCode(languageCode);
     if (code == QStringLiteral("en"))
-        return true;
+        return false;
 
-    for (const QString& variant : languageFileVariants(code)) {
-        const QString fileBaseName = QStringLiteral("%1%2").arg(QString::fromLatin1(TranslationPrefix), variant);
-        for (const QString& directoryPath : translationDirectories()) {
-            if (translator.load(fileBaseName, directoryPath)) {
-                app.installTranslator(&translator);
+    const QStringList variants = languageFileVariants(code);
+    for (const QString& directoryPath : translationDirectories()) {
+        for (const QString& variant : variants) {
+            const QString fileBaseName = QStringLiteral("%1%2").arg(QString::fromLatin1(TranslationPrefix), variant);
+            if (translator.load(fileBaseName, directoryPath))
                 return true;
-            }
         }
     }
 
     return false;
+}
+
+bool installTranslator(QCoreApplication& app, QTranslator& translator, const QString& languageCode)
+{
+    app.removeTranslator(&translator);
+
+    if (normalizedLanguageCode(languageCode) == QStringLiteral("en"))
+        return true;
+
+    return loadTranslator(translator, languageCode) && app.installTranslator(&translator);
 }
 
 bool installQtTranslator(QCoreApplication& app, QTranslator& translator, const QString& languageCode)

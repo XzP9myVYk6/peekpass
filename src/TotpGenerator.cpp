@@ -1,8 +1,7 @@
 #include "TotpGenerator.h"
 
-#include "I18n.h"
-
 #include <QByteArray>
+#include <QCoreApplication>
 #include <QCryptographicHash>
 #include <QDateTime>
 #include <QMessageAuthenticationCode>
@@ -19,11 +18,6 @@ struct TotpSpec
     int period = 30;
     QCryptographicHash::Algorithm algorithm = QCryptographicHash::Sha1;
 };
-
-QString uiText(const char* ko, const char* en)
-{
-    return I18n::translate("QuickWindow", en, ko);
-}
 
 QByteArray decodeBase32(const QString& input, bool* ok)
 {
@@ -82,7 +76,7 @@ TotpSpec parseTotpSpec(const QString& value, QString* errorMessage)
         const QUrl url(secretText);
         if (url.host().compare(QStringLiteral("totp"), Qt::CaseInsensitive) != 0) {
             if (errorMessage)
-                *errorMessage = uiText("지원하지 않는 OTP 형식입니다.", "Unsupported OTP type.");
+                *errorMessage = QCoreApplication::translate("QuickWindow", "Unsupported OTP type.");
             return spec;
         }
         const QUrlQuery query(url);
@@ -105,7 +99,7 @@ TotpSpec parseTotpSpec(const QString& value, QString* errorMessage)
     bool ok = false;
     spec.secret = decodeBase32(secretText, &ok);
     if (!ok && errorMessage)
-        *errorMessage = uiText("TOTP secret을 해석하지 못했습니다.", "Could not parse the TOTP secret.");
+        *errorMessage = QCoreApplication::translate("QuickWindow", "Could not parse the TOTP secret.");
 
     return spec;
 }
@@ -118,7 +112,7 @@ TotpCodeInfo generateTotpInfo(const QString& value, QString* errorMessage)
     TotpCodeInfo info;
     if (value.trimmed().isEmpty()) {
         if (errorMessage)
-            *errorMessage = uiText("이 항목에는 TOTP가 없습니다.", "This item has no TOTP.");
+            *errorMessage = QCoreApplication::translate("QuickWindow", "This item has no TOTP.");
         return info;
     }
 
@@ -140,14 +134,14 @@ TotpCodeInfo generateTotpInfo(const QString& value, QString* errorMessage)
 
     if (hmac.size() < 20) {
         if (errorMessage)
-            *errorMessage = uiText("TOTP 코드를 만들지 못했습니다.", "Could not generate the TOTP code.");
+            *errorMessage = QCoreApplication::translate("QuickWindow", "Could not generate the TOTP code.");
         return info;
     }
 
     const int offset = static_cast<unsigned char>(hmac.at(hmac.size() - 1)) & 0x0f;
     if (offset + 3 >= hmac.size()) {
         if (errorMessage)
-            *errorMessage = uiText("TOTP 코드를 만들지 못했습니다.", "Could not generate the TOTP code.");
+            *errorMessage = QCoreApplication::translate("QuickWindow", "Could not generate the TOTP code.");
         return info;
     }
 

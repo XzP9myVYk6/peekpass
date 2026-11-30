@@ -2,8 +2,9 @@
 
 #include "AppSettings.h"
 #include "BwClient.h"
-#include "I18n.h"
 #include "ProtonPassClient.h"
+
+#include <QCoreApplication>
 
 namespace
 {
@@ -12,30 +13,17 @@ const QString ProtonPassId = QStringLiteral("protonpass");
 
 // Strings moved out of QuickWindow/SettingsDialog keep their original translation contexts
 // so the existing catalog entries still apply.
-QString quickText(const char* korean, const char* english)
-{
-    return I18n::translate("QuickWindow", english, korean);
-}
-
-QString settingsText(const char* english, const char* korean)
-{
-    return I18n::translate("SettingsDialog", english, korean);
-}
-
 VaultProviderInfo bitwardenInfo()
 {
     VaultProviderInfo info;
     info.id = BitwardenId;
     info.displayName = QStringLiteral("Bitwarden");
     info.usesPeekPassSessionStorage = true;
-    info.logoutActionLabel = settingsText("Log out of Bitwarden...", "Bitwarden 로그아웃...");
-    info.logoutActionToolTip = settingsText("Run bw logout and remove the stored peekpass session.",
-        "bw logout을 실행하고 저장된 peekpass 세션을 제거합니다.");
-    info.logoutConfirmTitle = settingsText("Log out of Bitwarden", "Bitwarden 로그아웃");
-    info.logoutConfirmMessage = settingsText(
-        "This will run bw logout, clear cached vault data, and remove the stored peekpass session. Continue?",
-        "bw logout을 실행하고, 캐시된 보관함 데이터를 비우고, 저장된 peekpass 세션을 제거합니다. 계속할까요?");
-    info.logoutFailureTitle = quickText("Bitwarden 로그아웃", "Bitwarden Logout");
+    info.logoutActionLabel = QCoreApplication::translate("SettingsDialog", "Log out of Bitwarden...");
+    info.logoutActionToolTip = QCoreApplication::translate("SettingsDialog", "Run bw logout and remove the stored peekpass session.");
+    info.logoutConfirmTitle = QCoreApplication::translate("SettingsDialog", "Log out of Bitwarden");
+    info.logoutConfirmMessage = QCoreApplication::translate("SettingsDialog", "This will run bw logout, clear cached vault data, and remove the stored peekpass session. Continue?");
+    info.logoutFailureTitle = QCoreApplication::translate("QuickWindow", "Bitwarden Logout");
     return info;
 }
 
@@ -45,13 +33,11 @@ VaultProviderInfo protonPassInfo()
     info.id = ProtonPassId;
     info.displayName = QStringLiteral("Proton Pass");
     info.usesPeekPassSessionStorage = false;
-    info.sessionStorageNote = settingsText("Proton Pass CLI manages its own session.", "Proton Pass CLI가 자체 세션을 관리합니다.");
-    info.logoutActionLabel = settingsText("Log out of Proton Pass...", "Proton Pass 로그아웃...");
-    info.logoutActionToolTip = settingsText("Run pass-cli logout and clear cached vault data.",
-        "pass-cli logout을 실행하고 캐시된 보관함 데이터를 비웁니다.");
+    info.sessionStorageNote = QCoreApplication::translate("SettingsDialog", "Proton Pass CLI manages its own session.");
+    info.logoutActionLabel = QCoreApplication::translate("SettingsDialog", "Log out of Proton Pass...");
+    info.logoutActionToolTip = QCoreApplication::translate("SettingsDialog", "Run pass-cli logout and clear cached vault data.");
     info.logoutConfirmTitle = QStringLiteral("Proton Pass");
-    info.logoutConfirmMessage = settingsText("This will run pass-cli logout and clear cached vault data. Continue?",
-        "pass-cli logout을 실행하고 캐시된 보관함 데이터를 비웁니다. 계속할까요?");
+    info.logoutConfirmMessage = QCoreApplication::translate("SettingsDialog", "This will run pass-cli logout and clear cached vault data. Continue?");
     info.logoutFailureTitle = QStringLiteral("Proton Pass");
     return info;
 }
@@ -59,23 +45,21 @@ VaultProviderInfo protonPassInfo()
 VaultAuthDescriptor bitwardenAuth(VaultAuthStage stage)
 {
     VaultAuthDescriptor descriptor;
-    descriptor.passwordLabel = quickText("마스터 비밀번호", "Master password");
+    descriptor.passwordLabel = QCoreApplication::translate("QuickWindow", "Master password");
     descriptor.showsPassword = true;
     if (stage == VaultAuthStage::Unlock) {
         descriptor.flow = VaultAuthFlow::PasswordUnlock;
-        descriptor.title = quickText("Bitwarden 잠금 해제", "Unlock Bitwarden");
-        descriptor.note = quickText("마스터 비밀번호를 입력하면 이 창에서 바로 검색을 시작할 수 있습니다.",
-            "Enter your master password to start searching in this window.");
-        descriptor.submitLabel = quickText("잠금 해제", "Unlock");
+        descriptor.title = QCoreApplication::translate("QuickWindow", "Unlock Bitwarden");
+        descriptor.note = QCoreApplication::translate("QuickWindow", "Enter your master password to start searching in this window.");
+        descriptor.submitLabel = QCoreApplication::translate("QuickWindow", "Unlock");
         descriptor.showsAccount = true;
         return descriptor;
     }
 
     descriptor.flow = VaultAuthFlow::CredentialLogin;
-    descriptor.title = quickText("Bitwarden 로그인", "Bitwarden Login");
-    descriptor.note = quickText("처음 사용하는 경우 Bitwarden CLI 계정 로그인이 먼저 필요합니다.",
-        "First use requires logging in to your Bitwarden CLI account.");
-    descriptor.submitLabel = quickText("로그인", "Log in");
+    descriptor.title = QCoreApplication::translate("QuickWindow", "Bitwarden Login");
+    descriptor.note = QCoreApplication::translate("QuickWindow", "First use requires logging in to your Bitwarden CLI account.");
+    descriptor.submitLabel = QCoreApplication::translate("QuickWindow", "Log in");
     descriptor.showsProviderSelector = true;
     descriptor.showsServerSelector = true;
     descriptor.showsEmail = true;
@@ -88,26 +72,20 @@ VaultAuthDescriptor protonPassAuth(VaultAuthStage stage)
 {
     VaultAuthDescriptor descriptor;
     descriptor.flow = VaultAuthFlow::ExternalLogin;
-    descriptor.passwordLabel = quickText("비밀번호", "Password");
-    descriptor.submitLabel = quickText("연결 확인", "Check connection");
-    descriptor.externalLoginLabel = quickText("브라우저 로그인", "Browser sign-in");
-    descriptor.externalLoginStartedMessage = quickText(
-        "열린 CLI 창의 링크로 브라우저 로그인을 마친 뒤 연결 확인을 누르세요.",
-        "Complete browser sign-in using the link in the CLI window, then check the connection.");
+    descriptor.passwordLabel = QCoreApplication::translate("QuickWindow", "Password");
+    descriptor.submitLabel = QCoreApplication::translate("QuickWindow", "Check connection");
+    descriptor.externalLoginLabel = QCoreApplication::translate("QuickWindow", "Browser sign-in");
+    descriptor.externalLoginStartedMessage = QCoreApplication::translate("QuickWindow", "Complete browser sign-in using the link in the CLI window, then check the connection.");
     descriptor.showsExternalLoginButton = true;
     if (stage == VaultAuthStage::Unlock) {
-        descriptor.title = quickText("Proton Pass 잠금 해제", "Unlock Proton Pass");
-        descriptor.note = quickText(
-            "Proton Pass CLI 세션이 잠겨 있습니다. CLI에서 잠금을 해제하거나 브라우저 로그인을 다시 수행한 뒤 연결 확인을 누르세요.",
-            "The Proton Pass CLI session is locked. Unlock it in the CLI or sign in again, then check the connection.");
+        descriptor.title = QCoreApplication::translate("QuickWindow", "Unlock Proton Pass");
+        descriptor.note = QCoreApplication::translate("QuickWindow", "The Proton Pass CLI session is locked. Unlock it in the CLI or sign in again, then check the connection.");
         descriptor.showsAccount = true;
         return descriptor;
     }
 
-    descriptor.title = quickText("Proton Pass 로그인", "Proton Pass Login");
-    descriptor.note = quickText(
-        "브라우저 로그인을 누르면 CLI 창이 열립니다. 표시된 링크로 로그인을 마친 뒤 연결 확인을 누르세요. 이미 로그인되어 있다면 연결 확인만 누르면 됩니다. 잠긴 세션은 CLI에서 잠금 해제하세요.",
-        "Browser sign-in opens a CLI window. Follow its link, finish signing in, then check the connection. Already signed in? Just check the connection. Unlock locked sessions in the CLI.");
+    descriptor.title = QCoreApplication::translate("QuickWindow", "Proton Pass Login");
+    descriptor.note = QCoreApplication::translate("QuickWindow", "Browser sign-in opens a CLI window. Follow its link, finish signing in, then check the connection. Already signed in? Just check the connection. Unlock locked sessions in the CLI.");
     descriptor.showsProviderSelector = true;
     return descriptor;
 }
@@ -208,38 +186,38 @@ QString PasswordManager::activityText(VaultActivity activity) const
     switch (activity) {
     case VaultActivity::Preparing:
         if (proton)
-            return quickText("Proton Pass 준비 중...", "Preparing Proton Pass...");
+            return QCoreApplication::translate("QuickWindow", "Preparing Proton Pass...");
         if (bitwarden)
-            return quickText("Bitwarden 준비 중...", "Preparing Bitwarden...");
-        return quickText("%1 준비 중...", "Preparing %1...").arg(displayName());
+            return QCoreApplication::translate("QuickWindow", "Preparing Bitwarden...");
+        return QCoreApplication::translate("QuickWindow", "Preparing %1...").arg(displayName());
     case VaultActivity::LoadingItems:
         if (proton)
-            return quickText("Proton Pass 항목 불러오는 중...", "Loading Proton Pass items...");
+            return QCoreApplication::translate("QuickWindow", "Loading Proton Pass items...");
         if (bitwarden)
-            return quickText("Bitwarden 항목 불러오는 중...", "Loading Bitwarden items...");
-        return quickText("%1 항목 불러오는 중...", "Loading %1 items...").arg(displayName());
+            return QCoreApplication::translate("QuickWindow", "Loading Bitwarden items...");
+        return QCoreApplication::translate("QuickWindow", "Loading %1 items...").arg(displayName());
     case VaultActivity::Syncing:
         if (proton)
-            return quickText("Proton Pass 동기화 중...", "Syncing Proton Pass...");
+            return QCoreApplication::translate("QuickWindow", "Syncing Proton Pass...");
         if (bitwarden)
-            return quickText("Bitwarden 동기화 중...", "Syncing Bitwarden...");
-        return quickText("%1 동기화 중...", "Syncing %1...").arg(displayName());
+            return QCoreApplication::translate("QuickWindow", "Syncing Bitwarden...");
+        return QCoreApplication::translate("QuickWindow", "Syncing %1...").arg(displayName());
     case VaultActivity::LoggingIn:
-        return quickText("%1 로그인 중...", "Logging in to %1...").arg(displayName());
+        return QCoreApplication::translate("QuickWindow", "Logging in to %1...").arg(displayName());
     case VaultActivity::Unlocking:
-        return quickText("%1 잠금 해제 중...", "Unlocking %1...").arg(displayName());
+        return QCoreApplication::translate("QuickWindow", "Unlocking %1...").arg(displayName());
     case VaultActivity::StatusUnavailable:
         if (proton)
-            return quickText("Proton Pass 상태를 확인하지 못했습니다.", "Could not check Proton Pass status.");
+            return QCoreApplication::translate("QuickWindow", "Could not check Proton Pass status.");
         if (bitwarden)
-            return quickText("Bitwarden 상태를 확인하지 못했습니다.", "Could not check Bitwarden status.");
-        return quickText("%1 상태를 확인하지 못했습니다.", "Could not check %1 status.").arg(displayName());
+            return QCoreApplication::translate("QuickWindow", "Could not check Bitwarden status.");
+        return QCoreApplication::translate("QuickWindow", "Could not check %1 status.").arg(displayName());
     case VaultActivity::SessionRequired:
         if (proton)
-            return quickText("Proton Pass 로그인이 먼저 필요합니다.", "Sign in to Proton Pass first.");
+            return QCoreApplication::translate("QuickWindow", "Sign in to Proton Pass first.");
         if (bitwarden)
-            return quickText("Bitwarden 잠금 해제가 먼저 필요합니다.", "Unlock Bitwarden first.");
-        return quickText("%1 인증이 먼저 필요합니다.", "Authenticate %1 first.").arg(displayName());
+            return QCoreApplication::translate("QuickWindow", "Unlock Bitwarden first.");
+        return QCoreApplication::translate("QuickWindow", "Authenticate %1 first.").arg(displayName());
     }
     return {};
 }

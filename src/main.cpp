@@ -23,11 +23,6 @@
 
 namespace
 {
-QString uiText(const char* sourceText, const char* koreanFallback)
-{
-    return I18n::translate("Main", sourceText, koreanFallback);
-}
-
 QIcon makeAppIcon()
 {
     QIcon icon;
@@ -65,12 +60,20 @@ int main(int argc, char* argv[])
     QApplication::setApplicationVersion(QStringLiteral(PEEKPASS_VERSION));
     const QIcon appIcon = makeAppIcon();
     app.setWindowIcon(appIcon);
+    QTranslator appTranslator;
+    QTranslator qtTranslator;
+    const auto reloadTranslator = [&] {
+        I18n::installTranslator(app, appTranslator, AppSettings::language());
+        I18n::installQtTranslator(app, qtTranslator, AppSettings::language());
+    };
+    reloadTranslator();
+
     QCommandLineParser parser;
     parser.addHelpOption();
     parser.addVersionOption();
     QCommandLineOption quitOption(
         QStringLiteral("quit"),
-        QStringLiteral("Quit a running peekpass instance."));
+        QCoreApplication::translate("Main", "Quit a running peekpass instance."));
     parser.addOption(quitOption);
     parser.process(app);
     if (parser.isSet(quitOption)) {
@@ -90,22 +93,15 @@ int main(int argc, char* argv[])
     AppSettings::migratePreviousSettings();
     UpdateChecker::cleanupOldInstallers();
 
-    QTranslator appTranslator;
-    QTranslator qtTranslator;
-    const auto reloadTranslator = [&] {
-        I18n::installTranslator(app, appTranslator, AppSettings::language());
-        I18n::installQtTranslator(app, qtTranslator, AppSettings::language());
-    };
     reloadTranslator();
 
     QString startupError;
     if (!AppSettings::applyStartupPreference(&startupError)) {
         QMessageBox::warning(
             nullptr,
-            uiText("Windows startup", "Windows 자동 시작"),
+            QCoreApplication::translate("Main", "Windows startup"),
             QString("%1\n\n%2")
-                .arg(uiText("Could not validate the startup registration. Configure startup again in Settings.",
-                            "자동 시작 등록을 확인하지 못했습니다. 설정에서 자동 시작을 다시 지정하세요."),
+                .arg(QCoreApplication::translate("Main", "Could not validate the startup registration. Configure startup again in Settings."),
                     startupError));
     }
 
@@ -131,12 +127,12 @@ int main(int argc, char* argv[])
     trayIcon.setContextMenu(&trayMenu);
 
     const auto updateTrayTexts = [&] {
-        openAction->setText(uiText("Open", "열기"));
-        syncAction->setText(uiText("Sync now", "지금 동기화"));
-        lockAction->setText(window.supportsVaultLock() ? uiText("Lock", "잠금") : uiText("Log out", "로그아웃"));
-        settingsAction->setText(uiText("Settings", "설정"));
-        checkUpdateAction->setText(uiText("Check for updates...", "업데이트 확인..."));
-        quitAction->setText(uiText("Quit", "종료"));
+        openAction->setText(QCoreApplication::translate("Main", "Open"));
+        syncAction->setText(QCoreApplication::translate("Main", "Sync now"));
+        lockAction->setText(window.supportsVaultLock() ? QCoreApplication::translate("Main", "Lock") : QCoreApplication::translate("Main", "Log out"));
+        settingsAction->setText(QCoreApplication::translate("Main", "Settings"));
+        checkUpdateAction->setText(QCoreApplication::translate("Main", "Check for updates..."));
+        quitAction->setText(QCoreApplication::translate("Main", "Quit"));
         trayIcon.setToolTip(
             QStringLiteral("peekpass v%1 (%2)")
                 .arg(QCoreApplication::applicationVersion(), window.passwordManagerName()));
@@ -177,13 +173,11 @@ int main(int argc, char* argv[])
         [&dialogParent](const QKeySequence&, const QString& detail, bool) {
             QMessageBox::warning(
                 dialogParent(),
-                uiText("Hotkey", "단축키"),
+                QCoreApplication::translate("Main", "Hotkey"),
                 QString("%1\n\n%2\n\n%3")
-                    .arg(uiText("Failed to register the configured hotkey.",
-                                "설정된 단축키를 등록하지 못했습니다."),
+                    .arg(QCoreApplication::translate("Main", "Failed to register the configured hotkey."),
                         detail,
-                        uiText("Another app, such as 1Password, may already be using this shortcut.",
-                               "1Password 같은 다른 앱이 이미 이 단축키를 사용 중일 수 있습니다.")));
+                        QCoreApplication::translate("Main", "Another app, such as 1Password, may already be using this shortcut.")));
         });
 
     window.setNotificationCallback([&trayIcon](const QString& message) {
@@ -205,8 +199,8 @@ int main(int argc, char* argv[])
                 dialogParent(),
                 provider,
                 errorMessage.isEmpty()
-                    ? (locks ? uiText("Could not lock the %1 vault.", "%1 vault를 잠그지 못했습니다.")
-                             : uiText("Could not sign out of the %1 session.", "%1 세션에서 로그아웃하지 못했습니다."))
+                    ? (locks ? QCoreApplication::translate("Main", "Could not lock the %1 vault.")
+                             : QCoreApplication::translate("Main", "Could not sign out of the %1 session."))
                           .arg(provider)
                     : errorMessage);
             return;
@@ -214,8 +208,8 @@ int main(int argc, char* argv[])
 
         trayIcon.showMessage(
             QStringLiteral("peekpass"),
-            (locks ? uiText("%1 vault locked.", "%1 vault를 잠갔습니다.")
-                   : uiText("%1 session signed out.", "%1 세션에서 로그아웃했습니다."))
+            (locks ? QCoreApplication::translate("Main", "%1 vault locked.")
+                   : QCoreApplication::translate("Main", "%1 session signed out."))
                 .arg(provider));
     });
 
@@ -228,9 +222,8 @@ int main(int argc, char* argv[])
     } else {
         QMessageBox::warning(
             nullptr,
-            uiText("System Tray", "시스템 트레이"),
-            uiText("System tray is not available. peekpass will keep running without a tray icon.",
-                   "시스템 트레이를 사용할 수 없습니다. peekpass는 트레이 아이콘 없이 계속 실행됩니다."));
+            QCoreApplication::translate("Main", "System Tray"),
+            QCoreApplication::translate("Main", "System tray is not available. peekpass will keep running without a tray icon."));
     }
 
     lifecycle.start();
@@ -245,8 +238,7 @@ int main(int argc, char* argv[])
 
             trayIcon.showMessage(
                 "peekpass",
-                uiText("peekpass is running.\nPress %1 to open quick access.",
-                       "peekpass가 실행 중입니다.\n%1 키로 빠른 액세스를 열 수 있습니다.")
+                QCoreApplication::translate("Main", "peekpass is running.\nPress %1 to open quick access.")
                     .arg(AppSettings::showHotkeyText()),
                 QSystemTrayIcon::Information,
                 3500);

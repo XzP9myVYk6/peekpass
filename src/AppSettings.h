@@ -117,7 +117,6 @@ public:
 
     static QString language();
     static void setLanguage(const QString& language);
-    static bool isKorean();
 
     static QString defaultHotkeyText();
 };

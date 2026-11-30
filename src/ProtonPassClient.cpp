@@ -1,8 +1,6 @@
 #include "ProtonPassClient.h"
 
 #include "AppSettings.h"
-#include "I18n.h"
-
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
@@ -20,11 +18,6 @@
 namespace
 {
 constexpr QChar ItemKeySeparator(0x1f);
-
-QString uiText(const char* english, const char* korean)
-{
-    return I18n::translate("ProtonPassClient", english, korean);
-}
 
 QString trimmedUtf8(const QByteArray& value)
 {
@@ -182,7 +175,7 @@ void appendCustomSections(const QJsonArray& sections, QVector<VaultDetailSection
         VaultDetailSection section;
         section.title = objectField(source, QStringLiteral("section_name"));
         if (section.title.isEmpty())
-            section.title = uiText("Section", "섹션");
+            section.title = QCoreApplication::translate("ProtonPassClient", "Section");
         appendStructuredFields(source.value(QStringLiteral("section_fields")).toArray(), &section);
         if (!section.fields.isEmpty())
             target->push_back(std::move(section));
@@ -215,29 +208,33 @@ void appendProviderSections(const QJsonObject& item,
     appendCustomSections(payload.value(QStringLiteral("sections")).toArray(), target);
     appendCustomSections(payload.value(QStringLiteral("extra_sections")).toArray(), target);
 
-    const QStringList structuredGroups = {
-        QStringLiteral("extra_personal_details"),
-        QStringLiteral("extra_address_details"),
-        QStringLiteral("extra_contact_details"),
-        QStringLiteral("extra_work_details")
+    const struct {
+        const char* key;
+        QString title;
+    } structuredGroups[] = {
+        {"extra_personal_details", QCoreApplication::translate("ProtonPassClient", "Extra personal details")},
+        {"extra_address_details", QCoreApplication::translate("ProtonPassClient", "Extra address details")},
+        {"extra_contact_details", QCoreApplication::translate("ProtonPassClient", "Extra contact details")},
+        {"extra_work_details", QCoreApplication::translate("ProtonPassClient", "Extra work details")}
     };
-    for (const QString& group : structuredGroups) {
+    for (const auto& group : structuredGroups) {
         VaultDetailSection section;
-        section.title = fieldLabel(group);
-        appendStructuredFields(payload.value(group).toArray(), &section);
+        section.title = group.title;
+        appendStructuredFields(payload.value(QLatin1String(group.key)).toArray(), &section);
         if (!section.fields.isEmpty())
             target->push_back(std::move(section));
     }
 
     VaultDetailSection extraSection;
-    extraSection.title = uiText("Extra fields", "추가 필드");
+    extraSection.title = QCoreApplication::translate("ProtonPassClient", "Extra fields");
     appendStructuredFields(itemData.value(QStringLiteral("extra_fields")).toArray(), &extraSection);
     if (!extraSection.fields.isEmpty())
         target->push_back(std::move(extraSection));
 
     VaultDetailSection itemDataSection;
-    itemDataSection.title = uiText("Item data", "항목 데이터");
+    itemDataSection.title = QCoreApplication::translate("ProtonPassClient", "Item data");
     itemDataSection.searchable = false;
+    itemDataSection.providerMetadata = true;
     appendObjectFields(itemData,
         &itemDataSection,
         {QStringLiteral("title"),
@@ -248,8 +245,9 @@ void appendProviderSections(const QJsonObject& item,
         target->push_back(std::move(itemDataSection));
 
     VaultDetailSection metadataSection;
-    metadataSection.title = uiText("Proton Pass metadata", "Proton Pass 메타데이터");
+    metadataSection.title = QCoreApplication::translate("ProtonPassClient", "Proton Pass metadata");
     metadataSection.searchable = false;
+    metadataSection.providerMetadata = true;
     appendObjectFields(item, &metadataSection, {QStringLiteral("content")});
     if (!metadataSection.fields.isEmpty())
         target->push_back(std::move(metadataSection));
@@ -276,21 +274,21 @@ QJsonObject variantPayload(const QJsonObject& object, QString* name = nullptr)
 QString itemTypeName(const QString& variant)
 {
     if (variant.compare(QStringLiteral("Login"), Qt::CaseInsensitive) == 0)
-        return uiText("Login", "로그인");
+        return QCoreApplication::translate("ProtonPassClient", "Login");
     if (variant.compare(QStringLiteral("Note"), Qt::CaseInsensitive) == 0)
-        return uiText("Secure note", "보안 메모");
+        return QCoreApplication::translate("ProtonPassClient", "Secure note");
     if (variant.compare(QStringLiteral("CreditCard"), Qt::CaseInsensitive) == 0)
-        return uiText("Card", "카드");
+        return QCoreApplication::translate("ProtonPassClient", "Card");
     if (variant.compare(QStringLiteral("Identity"), Qt::CaseInsensitive) == 0)
-        return uiText("Identity", "신원");
+        return QCoreApplication::translate("ProtonPassClient", "Identity");
     if (variant.compare(QStringLiteral("SshKey"), Qt::CaseInsensitive) == 0)
-        return uiText("SSH key", "SSH 키");
+        return QCoreApplication::translate("ProtonPassClient", "SSH key");
     if (variant.compare(QStringLiteral("Wifi"), Qt::CaseInsensitive) == 0)
-        return QStringLiteral("Wi-Fi");
+        return QCoreApplication::translate("ProtonPassClient", "Wi-Fi");
     if (variant.compare(QStringLiteral("Alias"), Qt::CaseInsensitive) == 0)
-        return uiText("Alias", "별칭");
+        return QCoreApplication::translate("ProtonPassClient", "Alias");
     if (variant.compare(QStringLiteral("Custom"), Qt::CaseInsensitive) == 0)
-        return uiText("Custom", "사용자 지정");
+        return QCoreApplication::translate("ProtonPassClient", "Custom");
     return variant;
 }
 
@@ -513,8 +511,7 @@ bool ProtonPassClient::isAvailable(QString* errorMessage) const
     }
 
     setError(errorMessage,
-        uiText("Proton Pass CLI was not found or could not run.\n\npeekpass checked the app folder, the standard Proton Pass install location, and PATH. Set the pass-cli.exe location in Settings if needed.",
-               "Proton Pass CLI를 찾지 못했거나 실행하지 못했습니다.\n\npeekpass는 앱 폴더, Proton Pass 기본 설치 경로, PATH 순서로 확인했습니다. 필요하면 설정에서 pass-cli.exe 위치를 지정하세요."));
+        QCoreApplication::translate("ProtonPassClient", "Proton Pass CLI was not found or could not run.\n\npeekpass checked the app folder, the standard Proton Pass install location, and PATH. Set the pass-cli.exe location in Settings if needed."));
     return false;
 }
 
@@ -556,8 +553,7 @@ VaultStatusInfo ProtonPassClient::statusInfo(QString* errorMessage)
     const QJsonDocument document = QJsonDocument::fromJson(result.stdOut, &parseError);
     if (parseError.error != QJsonParseError::NoError || !document.isObject()) {
         setError(errorMessage,
-            uiText("Could not parse Proton Pass CLI status: %1",
-                   "Proton Pass CLI 상태를 해석하지 못했습니다: %1")
+            QCoreApplication::translate("ProtonPassClient", "Could not parse Proton Pass CLI status: %1")
                 .arg(parseError.errorString()));
         return info;
     }
@@ -577,8 +573,7 @@ bool ProtonPassClient::startExternalLogin(QString* errorMessage) const
 {
     const QString executable = QStandardPaths::findExecutable(program());
     if (executable.isEmpty()) {
-        setError(errorMessage, uiText("Proton Pass CLI was not found. Set its location in Settings.",
-            "Proton Pass CLI를 찾지 못했습니다. 설정에서 실행 파일 위치를 지정하세요."));
+        setError(errorMessage, QCoreApplication::translate("ProtonPassClient", "Proton Pass CLI was not found. Set its location in Settings."));
         return false;
     }
 #ifdef Q_OS_WIN
@@ -589,8 +584,7 @@ bool ProtonPassClient::startExternalLogin(QString* errorMessage) const
     setError(errorMessage, result.errorMessage);
     return result.ok();
 #else
-    setError(errorMessage, uiText("Run pass-cli login in a terminal, then check the connection here.",
-        "터미널에서 pass-cli login을 실행한 뒤 여기서 연결 확인을 누르세요."));
+    setError(errorMessage, QCoreApplication::translate("ProtonPassClient", "Run pass-cli login in a terminal, then check the connection here."));
     return false;
 #endif
 }
@@ -603,9 +597,7 @@ bool ProtonPassClient::loginWithCredentials(const VaultCredentials&, QString* er
 bool ProtonPassClient::unlockWithPassword(const QString&, QString* errorMessage)
 {
     setError(errorMessage,
-        I18n::translate("PasswordManager",
-            "Proton Pass session unlocking is not available in peekpass yet. Log in again instead.",
-            "Proton Pass 세션 잠금 해제는 아직 peekpass에서 지원하지 않습니다. 다시 로그인하세요."));
+        QCoreApplication::translate("PasswordManager", "Proton Pass session unlocking is not available in peekpass yet. Log in again instead."));
     return false;
 }
 
@@ -650,8 +642,7 @@ QVector<VaultItem> ProtonPassClient::listItems(QString* errorMessage) const
     const QJsonDocument vaultDocument = QJsonDocument::fromJson(vaultResult.stdOut, &parseError);
     if (parseError.error != QJsonParseError::NoError || !vaultDocument.isObject()) {
         setError(errorMessage,
-            uiText("Could not parse Proton Pass vault list: %1",
-                   "Proton Pass 보관함 목록을 해석하지 못했습니다: %1")
+            QCoreApplication::translate("ProtonPassClient", "Could not parse Proton Pass vault list: %1")
                 .arg(parseError.errorString()));
         return items;
     }
@@ -677,8 +668,7 @@ QVector<VaultItem> ProtonPassClient::listItems(QString* errorMessage) const
         const QJsonDocument itemDocument = QJsonDocument::fromJson(itemResult.stdOut, &parseError);
         if (parseError.error != QJsonParseError::NoError || !itemDocument.isObject()) {
             setError(errorMessage,
-                uiText("Could not parse Proton Pass item list: %1",
-                       "Proton Pass 항목 목록을 해석하지 못했습니다: %1")
+                QCoreApplication::translate("ProtonPassClient", "Could not parse Proton Pass item list: %1")
                     .arg(parseError.errorString()));
             return {};
         }
@@ -709,7 +699,7 @@ QString ProtonPassClient::getTotp(const QString& itemId, QString* errorMessage) 
     QString shareId;
     QString rawItemId;
     if (!splitItemKey(itemId, &shareId, &rawItemId)) {
-        setError(errorMessage, uiText("Invalid Proton Pass item identifier.", "Proton Pass 항목 식별자가 올바르지 않습니다."));
+        setError(errorMessage, QCoreApplication::translate("ProtonPassClient", "Invalid Proton Pass item identifier."));
         return {};
     }
 
@@ -730,7 +720,7 @@ QString ProtonPassClient::getTotp(const QString& itemId, QString* errorMessage) 
     const QJsonDocument document = QJsonDocument::fromJson(result.stdOut, &parseError);
     if (parseError.error != QJsonParseError::NoError || !document.isObject() || document.object().isEmpty()) {
         setError(errorMessage,
-            uiText("Could not parse the Proton Pass OTP code.", "Proton Pass OTP 코드를 해석하지 못했습니다."));
+            QCoreApplication::translate("ProtonPassClient", "Could not parse the Proton Pass OTP code."));
         return {};
     }
 
@@ -747,7 +737,7 @@ QString ProtonPassClient::getTotp(const QString& itemId, QString* errorMessage) 
 
     if (candidateValues.isEmpty()) {
         setError(errorMessage,
-            uiText("Could not parse the Proton Pass OTP code.", "Proton Pass OTP 코드를 해석하지 못했습니다."));
+            QCoreApplication::translate("ProtonPassClient", "Could not parse the Proton Pass OTP code."));
         return {};
     }
 
@@ -763,7 +753,7 @@ VaultItem ProtonPassClient::getItem(const QString& itemId, QString* errorMessage
     QString shareId;
     QString rawItemId;
     if (!splitItemKey(itemId, &shareId, &rawItemId)) {
-        setError(errorMessage, uiText("Invalid Proton Pass item identifier.", "Proton Pass 항목 식별자가 올바르지 않습니다."));
+        setError(errorMessage, QCoreApplication::translate("ProtonPassClient", "Invalid Proton Pass item identifier."));
         return details;
     }
 
@@ -784,7 +774,7 @@ VaultItem ProtonPassClient::getItem(const QString& itemId, QString* errorMessage
     const QJsonDocument document = QJsonDocument::fromJson(result.stdOut, &parseError);
     if (parseError.error != QJsonParseError::NoError || !document.isObject()) {
         setError(errorMessage,
-            uiText("Could not parse Proton Pass item: %1", "Proton Pass 항목을 해석하지 못했습니다: %1")
+            QCoreApplication::translate("ProtonPassClient", "Could not parse Proton Pass item: %1")
                 .arg(parseError.errorString()));
         return details;
     }

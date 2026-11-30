@@ -1,8 +1,6 @@
 #include "UpdateChecker.h"
 
 #include "AppSettings.h"
-#include "I18n.h"
-
 #include <QApplication>
 #include <QCoreApplication>
 #include <QDesktopServices>
@@ -28,11 +26,6 @@
 
 namespace
 {
-QString uiText(const char* english, const char* korean)
-{
-    return I18n::translate("UpdateChecker", english, korean);
-}
-
 bool isLightTheme()
 {
     return AppSettings::theme() == QStringLiteral("light");
@@ -41,7 +34,7 @@ bool isLightTheme()
 QString formatMegabytes(qint64 bytes)
 {
     const double mb = static_cast<double>(qMax<qint64>(0, bytes)) / (1024.0 * 1024.0);
-    return QString::number(mb, 'f', 1) + QStringLiteral(" MB");
+    return QCoreApplication::translate("UpdateChecker", "%1 MB").arg(QString::number(mb, 'f', 1));
 }
 
 QString updateDialogStyleSheet()
@@ -318,7 +311,7 @@ UpdateDialog::UpdateDialog(const UpdateReleaseInfo& info, ReleaseUpdater* update
 
 void UpdateDialog::buildUi()
 {
-    setWindowTitle(uiText("Software Update", "소프트웨어 업데이트"));
+    setWindowTitle(QCoreApplication::translate("UpdateChecker", "Software Update"));
     setWindowFlags(Qt::Dialog | Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint);
     setWindowModality(Qt::ApplicationModal);
     resize(510, 410);
@@ -351,7 +344,7 @@ void UpdateDialog::buildUi()
     headerLayout->setSpacing(10);
 
     auto* headlineLabel = new QLabel(
-        uiText("A new version of peekpass is available", "새로운 peekpass 버전이 출시되었습니다"),
+        QCoreApplication::translate("UpdateChecker", "A new version of peekpass is available"),
         headerCard);
     headlineLabel->setObjectName(QStringLiteral("updateHeadline"));
     headlineLabel->setWordWrap(true);
@@ -372,14 +365,13 @@ void UpdateDialog::buildUi()
     notesLayout->setContentsMargins(14, 12, 14, 12);
     notesLayout->setSpacing(8);
 
-    auto* notesTitle = new QLabel(uiText("Release notes", "변경 사항"), notesCard);
+    auto* notesTitle = new QLabel(QCoreApplication::translate("UpdateChecker", "Release notes"), notesCard);
     notesTitle->setObjectName(QStringLiteral("updateSectionTitle"));
 
     auto* notesEdit = new QPlainTextEdit(notesCard);
     notesEdit->setReadOnly(true);
     const QString notesText = m_info.releaseNotes.trimmed().isEmpty()
-        ? uiText("Includes bug fixes and stability improvements.",
-                 "버그 수정 및 안정성 개선 사항이 포함되어 있습니다.")
+        ? QCoreApplication::translate("UpdateChecker", "Includes bug fixes and stability improvements.")
         : m_info.releaseNotes.trimmed();
     notesEdit->setPlainText(notesText);
 
@@ -389,8 +381,7 @@ void UpdateDialog::buildUi()
 
     if (!UpdateChecker::isInstalledBuild()) {
         auto* portableNote = new QLabel(
-            uiText("Portable mode detected: 'Update now' installs to the standard user folder (%LOCALAPPDATA%\\Programs\\peekpass). Use 'Release page' for the portable ZIP.",
-                   "포터블 모드로 실행 중입니다. '지금 업데이트'를 누르면 표준 사용자 폴더(%LOCALAPPDATA%\\Programs\\peekpass)에 설치됩니다. 포터블 ZIP은 '릴리스 페이지'를 이용하세요."),
+            QCoreApplication::translate("UpdateChecker", "Portable mode detected: 'Update now' installs to the standard user folder (%LOCALAPPDATA%\\Programs\\peekpass). Use 'Release page' for the portable ZIP."),
             this);
         portableNote->setObjectName(QStringLiteral("updatePortableNote"));
         portableNote->setWordWrap(true);
@@ -414,11 +405,11 @@ void UpdateDialog::buildUi()
     buttonLayout->setContentsMargins(0, 2, 0, 0);
     buttonLayout->setSpacing(6);
 
-    m_releasePageButton = new QPushButton(uiText("Release page", "릴리스 페이지"), this);
+    m_releasePageButton = new QPushButton(QCoreApplication::translate("UpdateChecker", "Release page"), this);
     m_releasePageButton->setCursor(Qt::PointingHandCursor);
     connect(m_releasePageButton, &QPushButton::clicked, this, &UpdateDialog::openReleasePage);
 
-    m_skipButton = new QPushButton(uiText("Skip version", "이 버전 건너뛰기"), this);
+    m_skipButton = new QPushButton(QCoreApplication::translate("UpdateChecker", "Skip version"), this);
     m_skipButton->setCursor(Qt::PointingHandCursor);
     connect(m_skipButton, &QPushButton::clicked, this, [this] {
         if (m_updater)
@@ -426,11 +417,11 @@ void UpdateDialog::buildUi()
         reject();
     });
 
-    m_laterButton = new QPushButton(uiText("Later", "나중에"), this);
+    m_laterButton = new QPushButton(QCoreApplication::translate("UpdateChecker", "Later"), this);
     m_laterButton->setCursor(Qt::PointingHandCursor);
     connect(m_laterButton, &QPushButton::clicked, this, &QDialog::reject);
 
-    m_updateButton = new QPushButton(uiText("Update now", "지금 업데이트"), this);
+    m_updateButton = new QPushButton(QCoreApplication::translate("UpdateChecker", "Update now"), this);
     m_updateButton->setObjectName(QStringLiteral("primaryUpdateButton"));
     m_updateButton->setCursor(Qt::PointingHandCursor);
     m_updateButton->setDefault(true);
@@ -544,7 +535,7 @@ void UpdateDialog::setIdleButtons()
 {
     m_updateButton->setEnabled(true);
     m_skipButton->setEnabled(true);
-    m_laterButton->setText(uiText("Later", "나중에"));
+    m_laterButton->setText(QCoreApplication::translate("UpdateChecker", "Later"));
 }
 
 void UpdateDialog::renderState(ReleaseUpdater::State state)
@@ -553,28 +544,25 @@ void UpdateDialog::renderState(ReleaseUpdater::State state)
     case ReleaseUpdater::State::Downloading:
         m_updateButton->setEnabled(false);
         m_skipButton->setEnabled(false);
-        m_laterButton->setText(uiText("Cancel", "취소"));
+        m_laterButton->setText(QCoreApplication::translate("UpdateChecker", "Cancel"));
         m_progressBar->setVisible(true);
         m_progressBar->setRange(0, 100);
         m_progressBar->setValue(0);
         m_statusLabel->setVisible(true);
         m_statusLabel->setText(
-            uiText("Downloading update installer...",
-                   "업데이트 설치 파일을 다운로드하는 중입니다..."));
+            QCoreApplication::translate("UpdateChecker", "Downloading update installer..."));
         break;
     case ReleaseUpdater::State::VerifyingChecksum:
     case ReleaseUpdater::State::Staging:
         m_statusLabel->setVisible(true);
         m_statusLabel->setText(
-            uiText("Verifying installer checksum (SHA-256)...",
-                   "설치 파일 무결성(SHA-256)을 검증하는 중입니다..."));
+            QCoreApplication::translate("UpdateChecker", "Verifying installer checksum (SHA-256)..."));
         break;
     case ReleaseUpdater::State::Launching:
         m_progressBar->setRange(0, 100);
         m_progressBar->setValue(100);
         m_statusLabel->setText(
-            uiText("Launching installer and restarting peekpass...",
-                   "설치 프로그램을 실행하고 peekpass를 다시 시작합니다..."));
+            QCoreApplication::translate("UpdateChecker", "Launching installer and restarting peekpass..."));
         break;
     case ReleaseUpdater::State::Launched:
         m_ownsInstall = false;
@@ -599,15 +587,13 @@ void UpdateDialog::renderProgress(qint64 received, qint64 total)
         m_progressBar->setRange(0, 100);
         m_progressBar->setValue(percent);
         m_statusLabel->setText(
-            uiText("Downloading update... %1% (%2 / %3)",
-                   "업데이트 다운로드 중... %1% (%2 / %3)")
+            QCoreApplication::translate("UpdateChecker", "Downloading update... %1% (%2 / %3)")
                 .arg(percent)
                 .arg(formatMegabytes(received), formatMegabytes(total)));
     } else {
         m_progressBar->setRange(0, 0);
         m_statusLabel->setText(
-            uiText("Downloading update... %1",
-                   "업데이트 다운로드 중... %1")
+            QCoreApplication::translate("UpdateChecker", "Downloading update... %1")
                 .arg(formatMegabytes(received)));
     }
 }
@@ -765,15 +751,14 @@ void UpdateChecker::handleCheckFinished(
     case ReleaseUpdater::CheckOutcome::NetworkError:
     case ReleaseUpdater::CheckOutcome::InvalidRelease:
         if (interactive)
-            QMessageBox::warning(dialogParent, uiText("Check for updates", "업데이트 확인"), errorMessage);
+            QMessageBox::warning(dialogParent, QCoreApplication::translate("UpdateChecker", "Check for updates"), errorMessage);
         return;
     case ReleaseUpdater::CheckOutcome::UpToDate:
         if (interactive) {
             QMessageBox::information(
                 dialogParent,
-                uiText("Check for updates", "업데이트 확인"),
-                uiText("You are using the latest version (v%1).",
-                       "현재 최신 버전(v%1)을 사용 중입니다.")
+                QCoreApplication::translate("UpdateChecker", "Check for updates"),
+                QCoreApplication::translate("UpdateChecker", "You are using the latest version (v%1).")
                     .arg(info.currentVersion));
         }
         return;
@@ -787,8 +772,7 @@ void UpdateChecker::handleCheckFinished(
     if (!interactive && safeTray && safeTray->isVisible()) {
         safeTray->showMessage(
             QStringLiteral("peekpass"),
-            uiText("A new update (v%1) is available.",
-                   "새 업데이트(v%1)가 출시되었습니다.")
+            QCoreApplication::translate("UpdateChecker", "A new update (v%1) is available.")
                 .arg(info.latestVersion),
             QSystemTrayIcon::Information,
             5000);

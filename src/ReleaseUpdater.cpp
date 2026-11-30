@@ -1,8 +1,6 @@
 #include "ReleaseUpdater.h"
 
 #include "AppSettings.h"
-#include "I18n.h"
-
 #include <QCoreApplication>
 #include <QCryptographicHash>
 #include <QDateTime>
@@ -26,11 +24,6 @@ const char* DefaultLatestReleaseApiUrl = "https://api.github.com/repos/XzP9myVYk
 const char* DefaultReleasesPageUrl = "https://github.com/XzP9myVYk6/peekpass/releases/latest";
 constexpr qint64 MaxMetadataBytes = 4 * 1024 * 1024;
 constexpr qint64 MaxChecksumsBytes = 1024 * 1024;
-
-QString uiText(const char* english, const char* korean)
-{
-    return I18n::translate("UpdateChecker", english, korean);
-}
 
 QString computeFileSha256Hex(const QString& filePath)
 {
@@ -358,9 +351,7 @@ UpdateReleaseInfo ReleaseUpdater::parseLatestReleaseJson(
     const QJsonDocument doc = QJsonDocument::fromJson(jsonPayload, &parseError);
     if (parseError.error != QJsonParseError::NoError || !doc.isObject()) {
         if (errorMessage) {
-            *errorMessage = uiText(
-                "Could not parse release information from GitHub.",
-                "GitHub에서 릴리스 정보를 해석하지 못했습니다.");
+            *errorMessage = QCoreApplication::translate("UpdateChecker", "Could not parse release information from GitHub.");
         }
         return info;
     }
@@ -412,9 +403,7 @@ UpdateReleaseInfo ReleaseUpdater::parseLatestReleaseJson(
     const QVersionNumber latestVer = QVersionNumber::fromString(info.latestVersion);
     if (currentVer.isNull() || latestVer.isNull()) {
         if (errorMessage) {
-            *errorMessage = uiText(
-                "Received an invalid version number from the release server.",
-                "릴리스 서버에서 올바르지 않은 버전 번호를 받았습니다.");
+            *errorMessage = QCoreApplication::translate("UpdateChecker", "Received an invalid version number from the release server.");
         }
         return info;
     }
@@ -465,9 +454,8 @@ void ReleaseUpdater::checkForUpdates(bool interactive)
             CheckOutcome::NetworkError,
             {},
             interactive,
-            uiText("Could not check for updates.\n\n%1", "업데이트를 확인하지 못했습니다.\n\n%1")
-                .arg(uiText("Download redirected to an untrusted host.",
-                    "다운로드가 신뢰할 수 없는 호스트로 리디렉션되었습니다.")));
+            QCoreApplication::translate("UpdateChecker", "Could not check for updates.\n\n%1")
+                .arg(QCoreApplication::translate("UpdateChecker", "Download redirected to an untrusted host.")));
         return;
     }
 
@@ -485,9 +473,8 @@ void ReleaseUpdater::checkForUpdates(bool interactive)
                 CheckOutcome::NetworkError,
                 {},
                 interactiveCheck,
-                uiText("Could not check for updates.\n\n%1", "업데이트를 확인하지 못했습니다.\n\n%1")
-                    .arg(uiText("Download redirected to an untrusted host.",
-                        "다운로드가 신뢰할 수 없는 호스트로 리디렉션되었습니다.")));
+                QCoreApplication::translate("UpdateChecker", "Could not check for updates.\n\n%1")
+                    .arg(QCoreApplication::translate("UpdateChecker", "Download redirected to an untrusted host.")));
         }
     });
     connect(transfer, &ReleaseTransfer::dataReceived, this, [this](const QByteArray& chunk) {
@@ -510,21 +497,20 @@ void ReleaseUpdater::finishCheck(const QByteArray& payload, const ReleaseTransfe
             CheckOutcome::NetworkError,
             {},
             interactive,
-            uiText("Could not check for updates.\n\n%1", "업데이트를 확인하지 못했습니다.\n\n%1")
-                .arg(uiText("Download redirected to an untrusted host.",
-                    "다운로드가 신뢰할 수 없는 호스트로 리디렉션되었습니다.")));
+            QCoreApplication::translate("UpdateChecker", "Could not check for updates.\n\n%1")
+                .arg(QCoreApplication::translate("UpdateChecker", "Download redirected to an untrusted host.")));
         return;
     }
 
     if (!result.networkOk || !isAcceptableHttpStatus(result.httpStatus)) {
         const QString detail = result.errorString.isEmpty()
-            ? QStringLiteral("HTTP %1").arg(result.httpStatus)
+            ? QCoreApplication::translate("UpdateChecker", "HTTP %1").arg(result.httpStatus)
             : result.errorString;
         emit checkFinished(
             CheckOutcome::NetworkError,
             {},
             interactive,
-            uiText("Could not check for updates.\n\n%1", "업데이트를 확인하지 못했습니다.\n\n%1").arg(detail));
+            QCoreApplication::translate("UpdateChecker", "Could not check for updates.\n\n%1").arg(detail));
         return;
     }
 
@@ -658,8 +644,7 @@ void ReleaseUpdater::startInstall(const UpdateReleaseInfo& info)
     const QUrl checksumUrl(info.checksumsUrl);
     if (!isTrustedDownloadUrl(installerUrl) || !isTrustedDownloadUrl(checksumUrl)) {
         fail(InstallError::UntrustedSource,
-            uiText("Download redirected to an untrusted host.",
-                "다운로드가 신뢰할 수 없는 호스트로 리디렉션되었습니다."));
+            QCoreApplication::translate("UpdateChecker", "Download redirected to an untrusted host."));
         return;
     }
 
@@ -676,8 +661,7 @@ void ReleaseUpdater::startInstall(const UpdateReleaseInfo& info)
         m_partFile.reset();
         m_partFilePath.clear();
         fail(InstallError::TempFileCreateFailed,
-            uiText("Could not create temporary installer file.",
-                "임시 설치 파일을 생성하지 못했습니다."));
+            QCoreApplication::translate("UpdateChecker", "Could not create temporary installer file."));
         return;
     }
 
@@ -695,8 +679,7 @@ void ReleaseUpdater::startInstall(const UpdateReleaseInfo& info)
     connect(transfer, &ReleaseTransfer::redirected, this, [this](const QUrl& url) {
         if (!isTrustedDownloadUrl(url)) {
             fail(InstallError::UntrustedRedirect,
-                uiText("Download redirected to an untrusted host.",
-                    "다운로드가 신뢰할 수 없는 호스트로 리디렉션되었습니다."));
+                QCoreApplication::translate("UpdateChecker", "Download redirected to an untrusted host."));
         }
     });
     connect(transfer, &ReleaseTransfer::dataReceived, this, [this](const QByteArray& chunk) {
@@ -704,7 +687,7 @@ void ReleaseUpdater::startInstall(const UpdateReleaseInfo& info)
             return;
         if (m_partFile->write(chunk) != chunk.size()) {
             fail(InstallError::DownloadFailed,
-                uiText("Download failed: %1", "다운로드에 실패했습니다: %1").arg(m_partFile->errorString()));
+                QCoreApplication::translate("UpdateChecker", "Download failed: %1").arg(m_partFile->errorString()));
         }
     });
     connect(transfer, &ReleaseTransfer::progress, this, [this](qint64 received, qint64 total) {
@@ -728,17 +711,16 @@ void ReleaseUpdater::onInstallerFinished(const ReleaseTransferResult& result)
 
     if (!isTrustedDownloadUrl(result.finalUrl)) {
         fail(InstallError::UntrustedRedirect,
-            uiText("Download redirected to an untrusted host.",
-                "다운로드가 신뢰할 수 없는 호스트로 리디렉션되었습니다."));
+            QCoreApplication::translate("UpdateChecker", "Download redirected to an untrusted host."));
         return;
     }
 
     if (!result.networkOk || !isAcceptableHttpStatus(result.httpStatus)) {
         const QString detail = result.errorString.isEmpty()
-            ? QStringLiteral("HTTP %1").arg(result.httpStatus)
+            ? QCoreApplication::translate("UpdateChecker", "HTTP %1").arg(result.httpStatus)
             : result.errorString;
         fail(InstallError::DownloadFailed,
-            uiText("Download failed: %1", "다운로드에 실패했습니다: %1").arg(detail));
+            QCoreApplication::translate("UpdateChecker", "Download failed: %1").arg(detail));
         return;
     }
 
@@ -753,8 +735,7 @@ void ReleaseUpdater::onInstallerFinished(const ReleaseTransferResult& result)
 
     const auto checksumsUnavailable = [this](InstallError error) {
         fail(error,
-            uiText("Could not download release checksums for verification.",
-                "무결성 검증용 체크섬 파일을 다운로드하지 못했습니다."));
+            QCoreApplication::translate("UpdateChecker", "Could not download release checksums for verification."));
     };
     connect(transfer, &ReleaseTransfer::redirected, this, [checksumsUnavailable](const QUrl& url) {
         if (!isTrustedDownloadUrl(url))
@@ -784,16 +765,14 @@ void ReleaseUpdater::onChecksumsFinished(const QByteArray& payload, const Releas
     const bool trusted = isTrustedDownloadUrl(result.finalUrl);
     if (!trusted || !result.networkOk || !isAcceptableHttpStatus(result.httpStatus)) {
         fail(trusted ? InstallError::ChecksumDownloadFailed : InstallError::UntrustedRedirect,
-            uiText("Could not download release checksums for verification.",
-                "무결성 검증용 체크섬 파일을 다운로드하지 못했습니다."));
+            QCoreApplication::translate("UpdateChecker", "Could not download release checksums for verification."));
         return;
     }
 
     const QString expectedHash = parseSha256SumForFile(payload, QFileInfo(m_finalInstallerPath).fileName());
     if (expectedHash.isEmpty()) {
         fail(InstallError::ChecksumEntryMissing,
-            uiText("Installer entry was not found in SHA256SUMS.txt.",
-                "SHA256SUMS.txt에서 설치 파일 해시를 찾지 못했습니다."));
+            QCoreApplication::translate("UpdateChecker", "Installer entry was not found in SHA256SUMS.txt."));
         return;
     }
 
@@ -814,16 +793,14 @@ void ReleaseUpdater::verifyStageAndLaunch(const QString& expectedSha256)
         || fileSize < MinimumInstallerBytes
         || (m_installInfo.installerSize > 0 && fileSize != m_installInfo.installerSize)) {
         fail(InstallError::InvalidInstaller,
-            uiText("Downloaded installer file could not be verified.",
-                "다운로드된 설치 파일을 검증하지 못했습니다."));
+            QCoreApplication::translate("UpdateChecker", "Downloaded installer file could not be verified."));
         return;
     }
 
     const QString actualSha256 = computeFileSha256Hex(m_partFilePath);
     if (actualSha256.isEmpty() || actualSha256.compare(expectedSha256, Qt::CaseInsensitive) != 0) {
         fail(InstallError::HashMismatch,
-            uiText("SHA-256 verification failed. The downloaded file may be corrupted.",
-                "SHA-256 무결성 검증에 실패했습니다. 다운로드된 파일이 손상되었을 수 있습니다."));
+            QCoreApplication::translate("UpdateChecker", "SHA-256 verification failed. The downloaded file may be corrupted."));
         return;
     }
 
@@ -835,8 +812,7 @@ void ReleaseUpdater::verifyStageAndLaunch(const QString& expectedSha256)
     QFile::remove(m_finalInstallerPath);
     if (!QFile::rename(m_partFilePath, m_finalInstallerPath)) {
         fail(InstallError::StagingFailed,
-            uiText("Could not prepare the installer executable.",
-                "설치 실행 파일을 준비하지 못했습니다."));
+            QCoreApplication::translate("UpdateChecker", "Could not prepare the installer executable."));
         return;
     }
     m_partFilePath.clear();
@@ -851,8 +827,7 @@ void ReleaseUpdater::verifyStageAndLaunch(const QString& expectedSha256)
         {QStringLiteral("/SILENT"), QStringLiteral("/CLOSEAPPLICATIONS")});
     if (!started) {
         fail(InstallError::LaunchFailed,
-            uiText("Could not start the installer automatically.",
-                "설치 프로그램을 자동으로 실행하지 못했습니다."));
+            QCoreApplication::translate("UpdateChecker", "Could not start the installer automatically."));
         return;
     }
 

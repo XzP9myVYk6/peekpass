@@ -1,7 +1,6 @@
 #include "CliRunner.h"
 
-#include "I18n.h"
-
+#include <QCoreApplication>
 #include <QProcess>
 #include <QRegularExpression>
 
@@ -93,22 +92,16 @@ QString diagnosticText(const QString& text, const QStringList& secrets)
     return redact(stripTerminalControls(redact(text, secrets)), secrets);
 }
 
-QString uiText(const char* ko, const char* en)
-{
-    // Reuse the existing translation catalog entries for CLI errors.
-    return I18n::translate("BwClient", en, ko);
-}
-
 QString describeError(const CliCommandResult& result, const QStringList& secrets, bool suppressStdoutInErrors)
 {
     const QString& command = result.displayCommand;
     if (!result.started)
-        return uiText("%1을(를) 시작하지 못했습니다: %2", "Could not start %1: %2")
+        return QCoreApplication::translate("BwClient", "Could not start %1: %2")
             .arg(command, result.errorString);
     if (result.timedOut)
-        return uiText("%1 실행 시간이 초과되었습니다.", "Timed out while running %1").arg(command);
+        return QCoreApplication::translate("BwClient", "Timed out while running %1").arg(command);
     if (result.crashed)
-        return uiText("%1이(가) 비정상 종료되었습니다.", "%1 crashed.").arg(command);
+        return QCoreApplication::translate("BwClient", "%1 crashed.").arg(command);
 
     const QString stderrText = readableCliText(diagnosticText(QString::fromUtf8(result.stdErr), secrets));
     if (!stderrText.isEmpty())
@@ -119,7 +112,7 @@ QString describeError(const CliCommandResult& result, const QStringList& secrets
             return stdoutText;
     }
 
-    return uiText("%1이(가) 종료 코드 %2로 실패했습니다.", "%1 failed with exit code %2.")
+    return QCoreApplication::translate("BwClient", "%1 failed with exit code %2.")
         .arg(command)
         .arg(result.exitCode);
 }

@@ -1,20 +1,20 @@
 # Translations
 
-peekpass uses Qt Linguist translation files.
+Application strings use `QCoreApplication::translate("Context", "English source")`
+at their point of use. The shortcut guide uses Qt extraction markers so it can
+preview the selected language without switching the whole application. English
+source text is shown when a translation is unavailable.
 
-To add a language:
+Korean translations live in `translations/peekpass_ko.ts`. With Qt LinguistTools
+installed, CMake compiles the catalog with `lrelease`, embeds it at
+`:/i18n/peekpass_ko.qm`, and copies it into `translations/` beside the executable.
+An external catalog beside the executable or in that directory takes precedence
+over the embedded catalog. Non-Windows builds can omit LinguistTools and still
+use external catalogs.
 
-1. Add a new `peekpass_<locale>.ts` file, for example `peekpass_ja.ts`.
-2. Add that file to `PEEKPASS_TRANSLATIONS` in `CMakeLists.txt`.
-3. Refresh the source strings with Qt `lupdate`, then translate them in Qt Linguist.
-4. Build normally. CMake runs `lrelease` and copies the generated `.qm` file beside the executable under `translations/`.
+To add or update a language:
 
-`src/TranslationCatalog.cpp` keeps current user-visible strings discoverable for Qt
-translation tooling, including strings selected dynamically by password-manager
-backends.
-
-Korean is provided in `translations/peekpass_ko.ts` (compiled into
-`translations/peekpass_ko.qm` by `lrelease`) and is also supplied as an inline
-fallback to `I18n::translate` so the app remains bilingual even if `.qm` files
-are absent. New languages must provide completed `.ts` translations because they
-do not have an inline fallback.
+1. Add its `peekpass_<locale>.ts` to `PEEKPASS_TRANSLATIONS` in `CMakeLists.txt`
+   if the catalog is new.
+2. Run `lupdate src -locations none -no-obsolete -ts translations/peekpass_<locale>.ts`.
+3. Complete the translations in Qt Linguist and build normally.

@@ -2,110 +2,6 @@
 <!DOCTYPE TS>
 <TS version="2.1" language="ko_KR">
 <context>
-    <name>Main</name>
-    <message>
-        <source>Open</source>
-        <translation>열기</translation>
-    </message>
-    <message>
-        <source>Lock</source>
-        <translation>잠금</translation>
-    </message>
-    <message>
-        <source>Log out</source>
-        <translation>로그아웃</translation>
-    </message>
-    <message>
-        <source>Settings</source>
-        <translation>설정</translation>
-    </message>
-    <message>
-        <source>Quit</source>
-        <translation>종료</translation>
-    </message>
-    <message>
-        <source>Bitwarden Lock</source>
-        <translation>Bitwarden 잠금</translation>
-    </message>
-    <message>
-        <source>Bitwarden vault locked.</source>
-        <translation>Bitwarden vault를 잠갔습니다.</translation>
-    </message>
-    <message>
-        <source>Proton Pass session signed out.</source>
-        <translation>Proton Pass 세션에서 로그아웃했습니다.</translation>
-    </message>
-    <message>
-        <source>System Tray</source>
-        <translation>시스템 트레이</translation>
-    </message>
-    <message>
-        <source>System tray is not available. peekpass will keep running without a tray icon.</source>
-        <translation>시스템 트레이를 사용할 수 없습니다. peekpass는 트레이 아이콘 없이 계속 실행됩니다.</translation>
-    </message>
-    <message>
-        <source>Hotkey</source>
-        <translation>단축키</translation>
-    </message>
-    <message>
-        <source>Failed to register the configured hotkey.</source>
-        <translation>설정된 단축키를 등록하지 못했습니다.</translation>
-    </message>
-    <message>
-        <source>Another app, such as 1Password, may already be using this shortcut.</source>
-        <translation>1Password 같은 다른 앱이 이미 이 단축키를 사용 중일 수 있습니다.</translation>
-    </message>
-    <message>
-        <source>Windows startup</source>
-        <translation>Windows 자동 시작</translation>
-    </message>
-    <message>
-        <source>Could not validate the startup registration. Configure startup again in Settings.</source>
-        <translation>자동 시작 등록을 확인하지 못했습니다. 설정에서 자동 시작을 다시 지정하세요.</translation>
-    </message>
-    <message>
-        <source>peekpass is running.
-Press %1 to open quick access.</source>
-        <translation>peekpass가 실행 중입니다.
-%1 키로 빠른 액세스를 열 수 있습니다.</translation>
-    </message>
-    <message>
-        <source>Sync now</source>
-        <translation>지금 동기화</translation>
-    </message>
-    <message>
-        <source>Check for updates...</source>
-        <translation>업데이트 확인...</translation>
-    </message>
-    <message>
-        <source>Could not sign out of the Proton Pass session.</source>
-        <translation>Proton Pass 세션에서 로그아웃하지 못했습니다.</translation>
-    </message>
-    <message>
-        <source>Could not lock the Bitwarden vault.</source>
-        <translation>Bitwarden vault를 잠그지 못했습니다.</translation>
-    </message>
-</context>
-<context>
-    <name>WinHotkey</name>
-    <message>
-        <source>No quick access hotkey is configured.</source>
-        <translation>빠른 액세스 단축키가 설정되어 있지 않습니다.</translation>
-    </message>
-    <message>
-        <source>Windows error %1</source>
-        <translation>Windows 오류 %1</translation>
-    </message>
-    <message>
-        <source>%1 is not supported as a global hotkey yet.</source>
-        <translation>%1은 아직 전역 단축키로 지원되지 않습니다.</translation>
-    </message>
-    <message>
-        <source>Global hotkeys are only implemented on Windows in this MVP.</source>
-        <translation>이 MVP에서는 전역 단축키가 Windows에서만 구현되어 있습니다.</translation>
-    </message>
-</context>
-<context>
     <name>AppSettings</name>
     <message>
         <source>The startup executable does not exist: %1</source>
@@ -134,24 +30,6 @@ Press %1 to open quick access.</source>
     <message>
         <source>The registered startup entry is not runnable. %1</source>
         <translation>등록된 자동 시작 항목을 실행할 수 없습니다. %1</translation>
-    </message>
-</context>
-<context>
-    <name>SingleInstance</name>
-    <message>
-        <source>Could not create the application runtime directory.</source>
-        <translation>애플리케이션 런타임 디렉터리를 만들지 못했습니다.</translation>
-    </message>
-    <message>
-        <source>peekpass is already running but could not be activated: %1</source>
-        <translation>peekpass가 이미 실행 중이지만 활성화하지 못했습니다: %1</translation>
-    </message>
-</context>
-<context>
-    <name>PasswordManager</name>
-    <message>
-        <source>Proton Pass session unlocking is not available in peekpass yet. Log in again instead.</source>
-        <translation>Proton Pass 세션 잠금 해제는 아직 peekpass에서 지원하지 않습니다. 다시 로그인하세요.</translation>
     </message>
 </context>
 <context>
@@ -227,6 +105,102 @@ Press %1 to open quick access.</source>
     <message>
         <source>%1 failed with exit code %2.</source>
         <translation>%1이(가) 종료 코드 %2로 실패했습니다.</translation>
+    </message>
+    <message>
+        <source>Bitwarden does not support browser sign-in. Log in with your email and master password.</source>
+        <translation>Bitwarden은 브라우저 로그인을 지원하지 않습니다. 이메일과 마스터 비밀번호로 로그인하세요.</translation>
+    </message>
+</context>
+<context>
+    <name>Main</name>
+    <message>
+        <source>Open</source>
+        <translation>열기</translation>
+    </message>
+    <message>
+        <source>Lock</source>
+        <translation>잠금</translation>
+    </message>
+    <message>
+        <source>Log out</source>
+        <translation>로그아웃</translation>
+    </message>
+    <message>
+        <source>Settings</source>
+        <translation>설정</translation>
+    </message>
+    <message>
+        <source>Quit</source>
+        <translation>종료</translation>
+    </message>
+    <message>
+        <source>System Tray</source>
+        <translation>시스템 트레이</translation>
+    </message>
+    <message>
+        <source>System tray is not available. peekpass will keep running without a tray icon.</source>
+        <translation>시스템 트레이를 사용할 수 없습니다. peekpass는 트레이 아이콘 없이 계속 실행됩니다.</translation>
+    </message>
+    <message>
+        <source>Hotkey</source>
+        <translation>단축키</translation>
+    </message>
+    <message>
+        <source>Failed to register the configured hotkey.</source>
+        <translation>설정된 단축키를 등록하지 못했습니다.</translation>
+    </message>
+    <message>
+        <source>Another app, such as 1Password, may already be using this shortcut.</source>
+        <translation>1Password 같은 다른 앱이 이미 이 단축키를 사용 중일 수 있습니다.</translation>
+    </message>
+    <message>
+        <source>Windows startup</source>
+        <translation>Windows 자동 시작</translation>
+    </message>
+    <message>
+        <source>Could not validate the startup registration. Configure startup again in Settings.</source>
+        <translation>자동 시작 등록을 확인하지 못했습니다. 설정에서 자동 시작을 다시 지정하세요.</translation>
+    </message>
+    <message>
+        <source>peekpass is running.
+Press %1 to open quick access.</source>
+        <translation>peekpass가 실행 중입니다.
+%1 키로 빠른 액세스를 열 수 있습니다.</translation>
+    </message>
+    <message>
+        <source>Sync now</source>
+        <translation>지금 동기화</translation>
+    </message>
+    <message>
+        <source>Check for updates...</source>
+        <translation>업데이트 확인...</translation>
+    </message>
+    <message>
+        <source>Quit a running peekpass instance.</source>
+        <translation>실행 중인 peekpass를 종료합니다.</translation>
+    </message>
+    <message>
+        <source>Could not lock the %1 vault.</source>
+        <translation>%1 vault를 잠그지 못했습니다.</translation>
+    </message>
+    <message>
+        <source>Could not sign out of the %1 session.</source>
+        <translation>%1 세션에서 로그아웃하지 못했습니다.</translation>
+    </message>
+    <message>
+        <source>%1 vault locked.</source>
+        <translation>%1 vault를 잠갔습니다.</translation>
+    </message>
+    <message>
+        <source>%1 session signed out.</source>
+        <translation>%1 세션에서 로그아웃했습니다.</translation>
+    </message>
+</context>
+<context>
+    <name>PasswordManager</name>
+    <message>
+        <source>Proton Pass session unlocking is not available in peekpass yet. Log in again instead.</source>
+        <translation>Proton Pass 세션 잠금 해제는 아직 peekpass에서 지원하지 않습니다. 다시 로그인하세요.</translation>
     </message>
 </context>
 <context>
@@ -316,20 +290,24 @@ peekpass는 앱 폴더, Proton Pass 기본 설치 경로, PATH 순서로 확인�
         <translation>Proton Pass 항목 식별자가 올바르지 않습니다.</translation>
     </message>
     <message>
-        <source>This item has multiple OTP fields. Open Details and copy the required code.</source>
-        <translation>이 항목에는 OTP 필드가 여러 개 있습니다. 상세보기에서 필요한 코드를 복사하세요.</translation>
+        <source>Extra personal details</source>
+        <translation>추가 개인 정보</translation>
     </message>
     <message>
-        <source>Timed out while running %1.</source>
-        <translation>%1 실행 시간이 초과되었습니다.</translation>
+        <source>Extra address details</source>
+        <translation>추가 주소 정보</translation>
     </message>
     <message>
-        <source>%1 crashed.</source>
-        <translation>%1 실행이 비정상 종료되었습니다.</translation>
+        <source>Extra contact details</source>
+        <translation>추가 연락처 정보</translation>
     </message>
     <message>
-        <source>%1 failed with exit code %2.</source>
-        <translation>%1 실행에 실패했습니다. 종료 코드: %2</translation>
+        <source>Extra work details</source>
+        <translation>추가 직장 정보</translation>
+    </message>
+    <message>
+        <source>Wi-Fi</source>
+        <translation>Wi-Fi</translation>
     </message>
 </context>
 <context>
@@ -369,10 +347,6 @@ peekpass는 앱 폴더, Proton Pass 기본 설치 경로, PATH 순서로 확인�
     <message>
         <source>Copy TOTP</source>
         <translation>TOTP 복사</translation>
-    </message>
-    <message>
-        <source>Copy OTP</source>
-        <translation>OTP 복사</translation>
     </message>
     <message>
         <source>Custom</source>
@@ -415,24 +389,12 @@ peekpass는 앱 폴더, Proton Pass 기본 설치 경로, PATH 순서로 확인�
         <translation>2단계 방식</translation>
     </message>
     <message>
-        <source>Two-step code</source>
-        <translation>2단계 코드</translation>
-    </message>
-    <message>
         <source>Two-factor code</source>
         <translation>2단계 코드</translation>
     </message>
     <message>
-        <source>Pass extra password</source>
-        <translation>Pass 추가 비밀번호</translation>
-    </message>
-    <message>
         <source>Only if required</source>
         <translation>필요한 경우에만 입력</translation>
-    </message>
-    <message>
-        <source>Only if configured</source>
-        <translation>설정한 경우에만 입력</translation>
     </message>
     <message>
         <source>Cancel</source>
@@ -499,10 +461,6 @@ peekpass는 앱 폴더, Proton Pass 기본 설치 경로, PATH 순서로 확인�
         <translation>설정</translation>
     </message>
     <message>
-        <source>Settings...</source>
-        <translation>설정...</translation>
-    </message>
-    <message>
         <source>Syncing...</source>
         <translation>동기화 중...</translation>
     </message>
@@ -557,14 +515,6 @@ peekpass는 앱 폴더, Proton Pass 기본 설치 경로, PATH 순서로 확인�
     <message>
         <source>Sign in to Proton Pass first.</source>
         <translation>Proton Pass 로그인이 먼저 필요합니다.</translation>
-    </message>
-    <message>
-        <source>Vault session is locked or signed out.</source>
-        <translation>보관함 세션이 잠겨 있거나 로그아웃되었습니다.</translation>
-    </message>
-    <message>
-        <source>Enter a custom server URL.</source>
-        <translation>사용자 지정 서버 주소를 입력하세요.</translation>
     </message>
     <message>
         <source>Enter the custom server URL.</source>
@@ -675,59 +625,209 @@ peekpass는 앱 폴더, Proton Pass 기본 설치 경로, PATH 순서로 확인�
         <translation>수정일</translation>
     </message>
     <message>
-        <source>Deleted</source>
-        <translation>삭제일</translation>
-    </message>
-    <message>
         <source>Notes</source>
         <translation>메모</translation>
     </message>
-    <message><source>Open website</source><translation>웹사이트 열기</translation></message>
-    <message><source>Vault sync complete.</source><translation>보관함 동기화를 완료했습니다.</translation></message>
-    <message><source>Password copied. (Clears in 30s)</source><translation>비밀번호를 복사했습니다. (30초 후 자동 삭제)</translation></message>
-    <message><source>Value copied. (Clears in 30s)</source><translation>항목 값을 복사했습니다. (30초 후 자동 삭제)</translation></message>
-    <message><source>Username copied.</source><translation>사용자 이름을 복사했습니다.</translation></message>
-    <message><source>TOTP code copied. (Clears in 30s)</source><translation>TOTP 코드를 복사했습니다. (30초 후 자동 삭제)</translation></message>
-    <message><source>This item has no password.</source><translation>이 항목에는 비밀번호가 없습니다.</translation></message>
-    <message><source>This item has no username.</source><translation>이 항목에는 사용자 이름이 없습니다.</translation></message>
-    <message><source>Unsupported OTP type.</source><translation>지원하지 않는 OTP 형식입니다.</translation></message>
-    <message><source>Additional details</source><translation>추가 정보</translation></message>
-    <message><source>Bitwarden Logout</source><translation>Bitwarden 로그아웃</translation></message>
-    <message><source>Could not check Proton Pass status.</source><translation>Proton Pass 상태를 확인하지 못했습니다.</translation></message>
-    <message><source>Secure note</source><translation>보안 메모</translation></message>
-    <message><source>Card details</source><translation>카드 정보</translation></message>
-    <message><source>Cardholder</source><translation>카드 소유자</translation></message>
-    <message><source>Brand</source><translation>브랜드</translation></message>
-    <message><source>Card number</source><translation>카드 번호</translation></message>
-    <message><source>Expiration</source><translation>만료일</translation></message>
-    <message><source>Security code</source><translation>보안 코드</translation></message>
-    <message><source>No card fields</source><translation>카드 필드 없음</translation></message>
-    <message><source>Identity details</source><translation>신원 정보</translation></message>
-    <message><source>Title</source><translation>호칭</translation></message>
-    <message><source>First name</source><translation>이름</translation></message>
-    <message><source>Middle name</source><translation>중간 이름</translation></message>
-    <message><source>Last name</source><translation>성</translation></message>
-    <message><source>Company</source><translation>회사</translation></message>
-    <message><source>Phone</source><translation>전화번호</translation></message>
-    <message><source>Address 1</source><translation>주소 1</translation></message>
-    <message><source>Address 2</source><translation>주소 2</translation></message>
-    <message><source>Address 3</source><translation>주소 3</translation></message>
-    <message><source>City</source><translation>도시</translation></message>
-    <message><source>State / Province</source><translation>주/도</translation></message>
-    <message><source>Postal code</source><translation>우편번호</translation></message>
-    <message><source>Country</source><translation>국가</translation></message>
-    <message><source>Social security number</source><translation>주민/사회보장 번호</translation></message>
-    <message><source>Passport number</source><translation>여권 번호</translation></message>
-    <message><source>License number</source><translation>면허 번호</translation></message>
-    <message><source>No identity fields</source><translation>신원 필드 없음</translation></message>
-    <message><source>SSH key</source><translation>SSH 키</translation></message>
-    <message><source>Public key</source><translation>공개 키</translation></message>
-    <message><source>Fingerprint</source><translation>지문</translation></message>
-    <message><source>Private key</source><translation>개인 키</translation></message>
-    <message><source>No SSH key fields</source><translation>SSH 키 필드 없음</translation></message>
-    <message><source>Custom fields</source><translation>사용자 지정 필드</translation></message>
-    <message><source>Yes</source><translation>예</translation></message>
-    <message><source>No</source><translation>아니요</translation></message>
+    <message>
+        <source>Open website</source>
+        <translation>웹사이트 열기</translation>
+    </message>
+    <message>
+        <source>Vault sync complete.</source>
+        <translation>보관함 동기화를 완료했습니다.</translation>
+    </message>
+    <message>
+        <source>Password copied. (Clears in 30s)</source>
+        <translation>비밀번호를 복사했습니다. (30초 후 자동 삭제)</translation>
+    </message>
+    <message>
+        <source>Value copied. (Clears in 30s)</source>
+        <translation>항목 값을 복사했습니다. (30초 후 자동 삭제)</translation>
+    </message>
+    <message>
+        <source>Username copied.</source>
+        <translation>사용자 이름을 복사했습니다.</translation>
+    </message>
+    <message>
+        <source>TOTP code copied. (Clears in 30s)</source>
+        <translation>TOTP 코드를 복사했습니다. (30초 후 자동 삭제)</translation>
+    </message>
+    <message>
+        <source>Unsupported OTP type.</source>
+        <translation>지원하지 않는 OTP 형식입니다.</translation>
+    </message>
+    <message>
+        <source>Additional details</source>
+        <translation>추가 정보</translation>
+    </message>
+    <message>
+        <source>Bitwarden Logout</source>
+        <translation>Bitwarden 로그아웃</translation>
+    </message>
+    <message>
+        <source>Could not check Proton Pass status.</source>
+        <translation>Proton Pass 상태를 확인하지 못했습니다.</translation>
+    </message>
+    <message>
+        <source>Secure note</source>
+        <translation>보안 메모</translation>
+    </message>
+    <message>
+        <source>Card details</source>
+        <translation>카드 정보</translation>
+    </message>
+    <message>
+        <source>Cardholder</source>
+        <translation>카드 소유자</translation>
+    </message>
+    <message>
+        <source>Brand</source>
+        <translation>브랜드</translation>
+    </message>
+    <message>
+        <source>Card number</source>
+        <translation>카드 번호</translation>
+    </message>
+    <message>
+        <source>Expiration</source>
+        <translation>만료일</translation>
+    </message>
+    <message>
+        <source>Security code</source>
+        <translation>보안 코드</translation>
+    </message>
+    <message>
+        <source>No card fields</source>
+        <translation>카드 필드 없음</translation>
+    </message>
+    <message>
+        <source>Identity details</source>
+        <translation>신원 정보</translation>
+    </message>
+    <message>
+        <source>Title</source>
+        <translation>호칭</translation>
+    </message>
+    <message>
+        <source>First name</source>
+        <translation>이름</translation>
+    </message>
+    <message>
+        <source>Middle name</source>
+        <translation>중간 이름</translation>
+    </message>
+    <message>
+        <source>Last name</source>
+        <translation>성</translation>
+    </message>
+    <message>
+        <source>Company</source>
+        <translation>회사</translation>
+    </message>
+    <message>
+        <source>Phone</source>
+        <translation>전화번호</translation>
+    </message>
+    <message>
+        <source>Address 1</source>
+        <translation>주소 1</translation>
+    </message>
+    <message>
+        <source>Address 2</source>
+        <translation>주소 2</translation>
+    </message>
+    <message>
+        <source>Address 3</source>
+        <translation>주소 3</translation>
+    </message>
+    <message>
+        <source>City</source>
+        <translation>도시</translation>
+    </message>
+    <message>
+        <source>State / Province</source>
+        <translation>주/도</translation>
+    </message>
+    <message>
+        <source>Postal code</source>
+        <translation>우편번호</translation>
+    </message>
+    <message>
+        <source>Country</source>
+        <translation>국가</translation>
+    </message>
+    <message>
+        <source>Social security number</source>
+        <translation>주민/사회보장 번호</translation>
+    </message>
+    <message>
+        <source>Passport number</source>
+        <translation>여권 번호</translation>
+    </message>
+    <message>
+        <source>License number</source>
+        <translation>면허 번호</translation>
+    </message>
+    <message>
+        <source>No identity fields</source>
+        <translation>신원 필드 없음</translation>
+    </message>
+    <message>
+        <source>SSH key</source>
+        <translation>SSH 키</translation>
+    </message>
+    <message>
+        <source>Public key</source>
+        <translation>공개 키</translation>
+    </message>
+    <message>
+        <source>Fingerprint</source>
+        <translation>지문</translation>
+    </message>
+    <message>
+        <source>Private key</source>
+        <translation>개인 키</translation>
+    </message>
+    <message>
+        <source>No SSH key fields</source>
+        <translation>SSH 키 필드 없음</translation>
+    </message>
+    <message>
+        <source>Custom fields</source>
+        <translation>사용자 지정 필드</translation>
+    </message>
+    <message>
+        <source>Yes</source>
+        <translation>예</translation>
+    </message>
+    <message>
+        <source>No</source>
+        <translation>아니요</translation>
+    </message>
+    <message>
+        <source>No value available.</source>
+        <translation>복사할 값이 없습니다.</translation>
+    </message>
+    <message>
+        <source>Preparing %1...</source>
+        <translation>%1 준비 중...</translation>
+    </message>
+    <message>
+        <source>Loading %1 items...</source>
+        <translation>%1 항목 불러오는 중...</translation>
+    </message>
+    <message>
+        <source>Syncing %1...</source>
+        <translation>%1 동기화 중...</translation>
+    </message>
+    <message>
+        <source>Could not check %1 status.</source>
+        <translation>%1 상태를 확인하지 못했습니다.</translation>
+    </message>
+    <message>
+        <source>Authenticate %1 first.</source>
+        <translation>%1 인증이 먼저 필요합니다.</translation>
+    </message>
 </context>
 <context>
     <name>SettingsDialog</name>
@@ -1113,6 +1213,17 @@ Esc: 닫기</translation>
     </message>
 </context>
 <context>
+    <name>SingleInstance</name>
+    <message>
+        <source>Could not create the application runtime directory.</source>
+        <translation>애플리케이션 런타임 디렉터리를 만들지 못했습니다.</translation>
+    </message>
+    <message>
+        <source>peekpass is already running but could not be activated: %1</source>
+        <translation>peekpass가 이미 실행 중이지만 활성화하지 못했습니다: %1</translation>
+    </message>
+</context>
+<context>
     <name>UpdateChecker</name>
     <message>
         <source>Software Update</source>
@@ -1237,6 +1348,33 @@ Esc: 닫기</translation>
     <message>
         <source>A new update (v%1) is available.</source>
         <translation>새 업데이트(v%1)가 출시되었습니다.</translation>
+    </message>
+    <message>
+        <source>HTTP %1</source>
+        <translation>HTTP %1</translation>
+    </message>
+    <message>
+        <source>%1 MB</source>
+        <translation>%1 MB</translation>
+    </message>
+</context>
+<context>
+    <name>WinHotkey</name>
+    <message>
+        <source>No quick access hotkey is configured.</source>
+        <translation>빠른 액세스 단축키가 설정되어 있지 않습니다.</translation>
+    </message>
+    <message>
+        <source>Windows error %1</source>
+        <translation>Windows 오류 %1</translation>
+    </message>
+    <message>
+        <source>%1 is not supported as a global hotkey yet.</source>
+        <translation>%1은 아직 전역 단축키로 지원되지 않습니다.</translation>
+    </message>
+    <message>
+        <source>Global hotkeys are only implemented on Windows in this MVP.</source>
+        <translation>이 MVP에서는 전역 단축키가 Windows에서만 구현되어 있습니다.</translation>
     </message>
 </context>
 </TS>

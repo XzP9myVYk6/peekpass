@@ -1,10 +1,10 @@
 #include "ItemDetailDialog.h"
 
 #include "AppSettings.h"
-#include "I18n.h"
 #include "ItemDetailModel.h"
 #include "TotpGenerator.h"
 
+#include <QCoreApplication>
 #include <QDesktopServices>
 #include <QGridLayout>
 #include <QHBoxLayout>
@@ -26,11 +26,6 @@
 
 namespace
 {
-QString uiText(const char* ko, const char* en)
-{
-    return I18n::translate("QuickWindow", en, ko);
-}
-
 bool isLightTheme()
 {
     return AppSettings::theme() == QStringLiteral("light");
@@ -421,7 +416,7 @@ ItemDetailDialog::ItemDetailDialog(const QString& itemId,
     setAttribute(Qt::WA_DeleteOnClose);
     setProperty("peekpassDetailWindow", true);
     setProperty("peekpassItemId", m_itemId);
-    setWindowTitle(uiText("상세보기", "Details"));
+    setWindowTitle(QCoreApplication::translate("QuickWindow", "Details"));
     setWindowFlags(Qt::Window | Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint);
     resize(560, 660);
     setMinimumSize(460, 420);
@@ -432,7 +427,7 @@ ItemDetailDialog::ItemDetailDialog(const QString& itemId,
 
     auto* headerRow = new QHBoxLayout;
     headerRow->setContentsMargins(0, 0, 0, 0);
-    m_windowTitleLabel = new QLabel(uiText("상세보기", "Details"), this);
+    m_windowTitleLabel = new QLabel(QCoreApplication::translate("QuickWindow", "Details"), this);
     m_windowTitleLabel->setObjectName("detailWindowTitle");
     m_windowTitleLabel->setAttribute(Qt::WA_TransparentForMouseEvents);
     headerRow->addWidget(m_windowTitleLabel);
@@ -440,7 +435,7 @@ ItemDetailDialog::ItemDetailDialog(const QString& itemId,
 
     m_closeIconButton = new QPushButton(QStringLiteral("\u00D7"), this);
     m_closeIconButton->setObjectName("detailCloseIconButton");
-    m_closeIconButton->setToolTip(uiText("닫기 (Esc)", "Close (Esc)"));
+    m_closeIconButton->setToolTip(QCoreApplication::translate("QuickWindow", "Close (Esc)"));
     connect(m_closeIconButton, &QPushButton::clicked, this, &QDialog::close);
     headerRow->addWidget(m_closeIconButton);
     root->addLayout(headerRow);
@@ -455,7 +450,7 @@ ItemDetailDialog::ItemDetailDialog(const QString& itemId,
     scrollArea->setWidget(content);
     root->addWidget(scrollArea, 1);
 
-    m_loadingLabel = new QLabel(uiText("상세 정보를 불러오는 중...", "Loading item details..."), content);
+    m_loadingLabel = new QLabel(QCoreApplication::translate("QuickWindow", "Loading item details..."), content);
     m_loadingLabel->setObjectName("detailLoading");
     m_loadingBar = new QProgressBar(content);
     m_loadingBar->setRange(0, 0);
@@ -467,7 +462,7 @@ ItemDetailDialog::ItemDetailDialog(const QString& itemId,
 
     auto* footerRow = new QHBoxLayout;
     footerRow->addStretch(1);
-    m_closeButton = new QPushButton(uiText("닫기", "Close"), this);
+    m_closeButton = new QPushButton(QCoreApplication::translate("QuickWindow", "Close"), this);
     m_closeButton->setObjectName("detailCloseButton");
     connect(m_closeButton, &QPushButton::clicked, this, &QDialog::close);
     footerRow->addWidget(m_closeButton);
@@ -520,16 +515,16 @@ void ItemDetailDialog::setError(const QString& errorMessage)
 
 void ItemDetailDialog::applyThemeStyle()
 {
-    const QString titleText = uiText("상세보기", "Details");
+    const QString titleText = QCoreApplication::translate("QuickWindow", "Details");
     setWindowTitle(titleText);
     if (m_windowTitleLabel)
         m_windowTitleLabel->setText(titleText);
     if (m_closeIconButton)
-        m_closeIconButton->setToolTip(uiText("닫기 (Esc)", "Close (Esc)"));
+        m_closeIconButton->setToolTip(QCoreApplication::translate("QuickWindow", "Close (Esc)"));
     if (m_closeButton)
-        m_closeButton->setText(uiText("닫기", "Close"));
+        m_closeButton->setText(QCoreApplication::translate("QuickWindow", "Close"));
     if (m_loadingLabel && !m_hasDetails && m_errorMessage.isEmpty())
-        m_loadingLabel->setText(uiText("상세 정보를 불러오는 중...", "Loading item details..."));
+        m_loadingLabel->setText(QCoreApplication::translate("QuickWindow", "Loading item details..."));
 
     setStyleSheet(detailDialogStyleSheet());
     updateWindowMask();
@@ -672,7 +667,7 @@ void ItemDetailDialog::rebuildContent()
         }
 
         if (detail.sensitive && secretIndex >= 0) {
-            auto* toggleButton = new QPushButton(uiText("보기", "Show"), this);
+            auto* toggleButton = new QPushButton(QCoreApplication::translate("QuickWindow", "Show"), this);
             toggleButton->setObjectName("detailSecondaryButton");
             connect(toggleButton, &QPushButton::clicked, valueWidget,
                 [this, valueWidget, toggleButton, secretIndex, maskedText] {
@@ -681,7 +676,7 @@ void ItemDetailDialog::rebuildContent()
                     const bool currentlyRevealed = toggleButton->property("peekpassRevealed").toBool();
                     const bool nextRevealed = !currentlyRevealed;
                     toggleButton->setProperty("peekpassRevealed", nextRevealed);
-                    toggleButton->setText(nextRevealed ? uiText("숨기기", "Hide") : uiText("보기", "Show"));
+                    toggleButton->setText(nextRevealed ? QCoreApplication::translate("QuickWindow", "Hide") : QCoreApplication::translate("QuickWindow", "Show"));
                     valueWidget->setObjectName(nextRevealed ? "detailMonoValue" : "detailValue");
                     const QString& plainValue = m_rowSecrets.at(secretIndex);
                     valueWidget->setText(nextRevealed ? plainValue : maskedText);
@@ -693,7 +688,7 @@ void ItemDetailDialog::rebuildContent()
         }
 
         if (detail.copyAction == ItemDetailModel::CopyAction::CopyValue && secretIndex >= 0) {
-            const QString copyLabel = uiText("복사", "Copy");
+            const QString copyLabel = QCoreApplication::translate("QuickWindow", "Copy");
             const bool copySensitive = detail.copySensitive;
             auto* copyButton = new QPushButton(copyLabel, this);
             connect(copyButton, &QPushButton::clicked, copyButton, [this, copyButton, secretIndex, copySensitive] {
@@ -732,7 +727,7 @@ void ItemDetailDialog::rebuildContent()
         valueRow->addWidget(timerLabel);
         valueRow->addStretch(1);
 
-        const QString copyLabel = uiText("코드 복사", "Copy code");
+        const QString copyLabel = QCoreApplication::translate("QuickWindow", "Copy code");
         QString totpSecretOrUri = detail.rawValue;
         totpSecretOrUri.detach();
         const bool useItemFallback = detail.totpUseItemFallback;
@@ -779,7 +774,7 @@ void ItemDetailDialog::rebuildContent()
 
         const QUrl webUrl = detail.openUrl;
         if (webUrl.isValid()) {
-            auto* openButton = new QPushButton(uiText("열기", "Open"), this);
+            auto* openButton = new QPushButton(QCoreApplication::translate("QuickWindow", "Open"), this);
             openButton->setObjectName("detailSecondaryButton");
             connect(openButton, &QPushButton::clicked, openButton, [webUrl] {
                 QDesktopServices::openUrl(webUrl);
@@ -787,7 +782,7 @@ void ItemDetailDialog::rebuildContent()
             actionsLayout->addWidget(openButton);
         }
 
-        const QString copyLabel = uiText("복사", "Copy");
+        const QString copyLabel = QCoreApplication::translate("QuickWindow", "Copy");
         auto* copyButton = new QPushButton(copyLabel, this);
         connect(copyButton, &QPushButton::clicked, copyButton, [this, copyButton, trimmed] {
             requestCopy(copyButton, {m_itemId, ItemAction::Field::RawText, trimmed, false, false});
@@ -833,7 +828,7 @@ void ItemDetailDialog::rebuildContent()
 
     for (const ItemDetailModel::DetailSection& section : presentation.sections) {
         if (section.kind == ItemDetailModel::SectionKind::Notes) {
-            const QString copyLabel = uiText("복사", "Copy");
+            const QString copyLabel = QCoreApplication::translate("QuickWindow", "Copy");
             auto* copyNotesButton = new QPushButton(copyLabel, this);
             const QString notesText = section.notesText;
             const bool sensitiveNote = section.notesSensitive;
@@ -894,7 +889,7 @@ void ItemDetailDialog::requestCopy(QPushButton* button, ItemAction::Request requ
             return;
         }
         button->setToolTip({});
-        button->setText(uiText("복사됨", "Copied"));
+        button->setText(QCoreApplication::translate("QuickWindow", "Copied"));
         QTimer::singleShot(1200, button, [button, label] {
             button->setText(label);
             button->setEnabled(true);

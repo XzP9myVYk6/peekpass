@@ -50,7 +50,6 @@ add_library(peekpass_core STATIC
     src/SettingsDialog.h
     src/TotpGenerator.cpp
     src/TotpGenerator.h
-    src/TranslationCatalog.cpp
     src/UpdateChecker.cpp
     src/UpdateChecker.h
     src/VaultProvider.h
@@ -106,9 +105,15 @@ set(PEEKPASS_TRANSLATIONS
 )
 
 if(TARGET Qt6::lrelease)
-    qt_add_lrelease(peekpass
+    qt_add_lrelease(peekpass_core
         TS_FILES ${PEEKPASS_TRANSLATIONS}
         QM_FILES_OUTPUT_VARIABLE PEEKPASS_QM_FILES
+    )
+
+    qt_add_resources(peekpass_core "peekpass_i18n"
+        PREFIX "/i18n"
+        BASE "${CMAKE_CURRENT_BINARY_DIR}"
+        FILES ${PEEKPASS_QM_FILES}
     )
 
     add_custom_target(peekpass_copy_translations ALL
@@ -133,6 +138,17 @@ if(MSVC)
 endif()
 
 if(BUILD_TESTING)
+    add_executable(peekpass_i18n_tests tests/I18nTests.cpp)
+    target_link_libraries(peekpass_i18n_tests PRIVATE peekpass_core)
+    set_target_properties(peekpass_i18n_tests PROPERTIES
+        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/i18n-tests"
+    )
+    if(TARGET Qt6::lrelease)
+        target_compile_definitions(peekpass_i18n_tests PRIVATE PEEKPASS_HAS_TRANSLATIONS)
+    endif()
+    add_test(NAME i18n COMMAND peekpass_i18n_tests "${CMAKE_CURRENT_SOURCE_DIR}")
+    set_tests_properties(i18n PROPERTIES TIMEOUT 30)
+
     add_executable(peekpass_fake_pass_cli
         tests/FakePassCli.cpp
     )
@@ -178,6 +194,7 @@ if(BUILD_TESTING)
     target_link_libraries(peekpass_desktop_lifecycle_tests PRIVATE peekpass_core)
 
     if(MSVC)
+        target_compile_options(peekpass_i18n_tests PRIVATE /utf-8)
         target_compile_options(peekpass_fake_pass_cli PRIVATE /utf-8)
         target_compile_options(peekpass_fake_bw_cli PRIVATE /utf-8)
         target_compile_options(peekpass_proton_tests PRIVATE /utf-8)
@@ -227,7 +244,7 @@ if(BUILD_TESTING)
     if(WIN32)
         cmake_path(GET CMAKE_CXX_COMPILER PARENT_PATH PEEKPASS_COMPILER_DIR)
         cmake_path(NATIVE_PATH PEEKPASS_COMPILER_DIR NORMALIZE PEEKPASS_COMPILER_NATIVE_DIR)
-        set_property(TEST proton_pass_client quick_window cli_runner bw_client vault_item_detail vault_provider_contract release_updater vault_session item_action desktop_lifecycle APPEND PROPERTY
+        set_property(TEST i18n proton_pass_client quick_window cli_runner bw_client vault_item_detail vault_provider_contract release_updater vault_session item_action desktop_lifecycle APPEND PROPERTY
             ENVIRONMENT_MODIFICATION
                 "PATH=path_list_prepend:$<SHELL_PATH:$<TARGET_FILE_DIR:Qt6::Core>>"
                 "PATH=path_list_prepend:${PEEKPASS_COMPILER_NATIVE_DIR}"
