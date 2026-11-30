@@ -5,46 +5,29 @@
 
 #include <QApplication>
 #include <QCoreApplication>
-#include <QCryptographicHash>
-#include <QDateTime>
 #include <QDesktopServices>
 #include <QDir>
-#include <QFile>
 #include <QFileInfo>
 #include <QFrame>
 #include <QGuiApplication>
 #include <QHBoxLayout>
-#include <QJsonArray>
-#include <QJsonDocument>
-#include <QJsonObject>
 #include <QLabel>
 #include <QMessageBox>
+#include <QMetaMethod>
 #include <QMouseEvent>
-#include <QNetworkAccessManager>
-#include <QNetworkReply>
-#include <QNetworkRequest>
 #include <QPainterPath>
 #include <QPlainTextEdit>
-#include <QProcess>
 #include <QProgressBar>
 #include <QPushButton>
-#include <QRegularExpression>
 #include <QResizeEvent>
 #include <QScreen>
-#include <QStandardPaths>
 #include <QSystemTrayIcon>
 #include <QTimer>
 #include <QUrl>
 #include <QVBoxLayout>
-#include <QVersionNumber>
 
 namespace
 {
-constexpr qint64 AutoCheckIntervalSeconds = 12 * 60 * 60;
-constexpr qint64 OldTempInstallerAgeSeconds = 5 * 60;
-const char* DefaultLatestReleaseApiUrl = "https://api.github.com/repos/XzP9myVYk6/peekpass/releases/latest";
-const char* DefaultReleasesPageUrl = "https://github.com/XzP9myVYk6/peekpass/releases/latest";
-
 QString uiText(const char* english, const char* korean)
 {
     return I18n::translate("UpdateChecker", english, korean);
@@ -55,65 +38,10 @@ bool isLightTheme()
     return AppSettings::theme() == QStringLiteral("light");
 }
 
-QString normalizeVersionString(QString value)
-{
-    value = value.trimmed();
-    while (value.startsWith(QLatin1Char('v')) || value.startsWith(QLatin1Char('V')))
-        value.remove(0, 1);
-    return value.trimmed();
-}
-
-bool isTrustedDownloadUrl(const QUrl& url)
-{
-    if (!url.isValid())
-        return false;
-
-    const QString scheme = url.scheme().toLower();
-    const QString host = url.host().toLower();
-    if (scheme == QStringLiteral("https")) {
-        return host == QStringLiteral("github.com")
-            || host.endsWith(QStringLiteral(".github.com"))
-            || host == QStringLiteral("objects.githubusercontent.com")
-            || host.endsWith(QStringLiteral(".githubusercontent.com"));
-    }
-
-    if (!qEnvironmentVariableIsEmpty("PEEKPASS_UPDATE_API_URL")
-        && (host == QStringLiteral("127.0.0.1") || host == QStringLiteral("localhost"))) {
-        return scheme == QStringLiteral("http") || scheme == QStringLiteral("https");
-    }
-
-    return false;
-}
-
-bool isTrustedReleasePageUrl(const QUrl& url)
-{
-    if (!url.isValid())
-        return false;
-
-    if (url.scheme().compare(QStringLiteral("https"), Qt::CaseInsensitive) != 0)
-        return false;
-
-    const QString host = url.host().toLower();
-    return host == QStringLiteral("github.com")
-        && url.path().startsWith(QStringLiteral("/XzP9myVYk6/peekpass"), Qt::CaseInsensitive);
-}
-
 QString formatMegabytes(qint64 bytes)
 {
     const double mb = static_cast<double>(qMax<qint64>(0, bytes)) / (1024.0 * 1024.0);
     return QString::number(mb, 'f', 1) + QStringLiteral(" MB");
-}
-
-QString computeFileSha256Hex(const QString& filePath)
-{
-    QFile file(filePath);
-    if (!file.open(QIODevice::ReadOnly))
-        return {};
-
-    QCryptographicHash hash(QCryptographicHash::Sha256);
-    if (!hash.addData(&file))
-        return {};
-    return QString::fromLatin1(hash.result().toHex()).toLower();
 }
 
 QString updateDialogStyleSheet()
@@ -358,10 +286,37 @@ QString updateDialogStyleSheet()
 }
 }
 
+
 UpdateDialog::UpdateDialog(const UpdateReleaseInfo& info, QWidget* parent)
+    : UpdateDialog(info, UpdateChecker::instance().updater(), parent)
+{
+}
+
+UpdateDialog::UpdateDialog(const UpdateReleaseInfo& info, ReleaseUpdater* updater, QWidget* parent)
     : QDialog(parent)
     , m_info(info)
-    , m_network(new QNetworkAccessManager(this))
+    , m_updater(updater)
+{
+    buildUi();
+
+    if (m_updater) {
+        connect(m_updater, &ReleaseUpdater::stateChanged, this, [this](ReleaseUpdater::State state) {
+            if (m_ownsInstall)
+                renderState(state);
+        });
+        connect(m_updater, &ReleaseUpdater::downloadProgress, this, [this](qint64 received, qint64 total) {
+            if (m_ownsInstall)
+                renderProgress(received, total);
+        });
+        connect(m_updater, &ReleaseUpdater::installFailed, this,
+            [this](ReleaseUpdater::InstallError error, const QString& message) {
+                if (m_ownsInstall)
+                    renderFailure(error, message);
+            });
+    }
+}
+
+void UpdateDialog::buildUi()
 {
     setWindowTitle(uiText("Software Update", "소프트웨어 업데이트"));
     setWindowFlags(Qt::Dialog | Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint);
@@ -461,19 +416,13 @@ UpdateDialog::UpdateDialog(const UpdateReleaseInfo& info, QWidget* parent)
 
     m_releasePageButton = new QPushButton(uiText("Release page", "릴리스 페이지"), this);
     m_releasePageButton->setCursor(Qt::PointingHandCursor);
-    connect(m_releasePageButton, &QPushButton::clicked, this, [this] {
-        const QUrl candidate(m_info.releaseUrl);
-        const QUrl url = isTrustedReleasePageUrl(candidate)
-            ? candidate
-            : QUrl(QString::fromLatin1(DefaultReleasesPageUrl));
-        if (url.isValid())
-            QDesktopServices::openUrl(url);
-    });
+    connect(m_releasePageButton, &QPushButton::clicked, this, &UpdateDialog::openReleasePage);
 
     m_skipButton = new QPushButton(uiText("Skip version", "이 버전 건너뛰기"), this);
     m_skipButton->setCursor(Qt::PointingHandCursor);
     connect(m_skipButton, &QPushButton::clicked, this, [this] {
-        AppSettings::setSkippedUpdateVersion(m_info.latestVersion);
+        if (m_updater)
+            m_updater->skipVersion(m_info.latestVersion);
         reject();
     });
 
@@ -485,7 +434,7 @@ UpdateDialog::UpdateDialog(const UpdateReleaseInfo& info, QWidget* parent)
     m_updateButton->setObjectName(QStringLiteral("primaryUpdateButton"));
     m_updateButton->setCursor(Qt::PointingHandCursor);
     m_updateButton->setDefault(true);
-    connect(m_updateButton, &QPushButton::clicked, this, &UpdateDialog::startInstallerDownload);
+    connect(m_updateButton, &QPushButton::clicked, this, &UpdateDialog::startUpdate);
 
     buttonLayout->addWidget(m_releasePageButton);
     buttonLayout->addWidget(m_skipButton);
@@ -500,12 +449,14 @@ UpdateDialog::UpdateDialog(const UpdateReleaseInfo& info, QWidget* parent)
 
 UpdateDialog::~UpdateDialog()
 {
-    cancelDownload();
+    if (m_ownsInstall && m_updater && m_updater->isInstalling())
+        m_updater->cancelInstall();
 }
 
 void UpdateDialog::reject()
 {
-    cancelDownload();
+    if (m_ownsInstall && m_updater && m_updater->isInstalling())
+        m_updater->cancelInstall();
     QDialog::reject();
 }
 
@@ -562,324 +513,123 @@ void UpdateDialog::updateWindowMask()
     setMask(QRegion(path.toFillPolygon().toPolygon()));
 }
 
-void UpdateDialog::startInstallerDownload()
+void UpdateDialog::openReleasePage()
 {
-    if (m_downloadReply || m_checksumReply)
-        return;
+    const QUrl url = ReleaseUpdater::safeReleasePageUrl(m_info.releaseUrl);
+    if (url.isValid())
+        QDesktopServices::openUrl(url);
+}
 
-    const auto openFallbackReleasePage = [this] {
-        const QUrl candidate(m_info.releaseUrl);
-        const QUrl fallbackUrl = isTrustedReleasePageUrl(candidate)
-            ? candidate
-            : QUrl(QString::fromLatin1(DefaultReleasesPageUrl));
-        if (fallbackUrl.isValid())
-            QDesktopServices::openUrl(fallbackUrl);
-        accept();
-    };
-
+void UpdateDialog::startUpdate()
+{
 #ifndef Q_OS_WIN
-    openFallbackReleasePage();
-    return;
-#endif
-
-    const QUrl installerUrl(m_info.installerUrl);
-    const QUrl checksumUrl(m_info.checksumsUrl);
-    if (!isTrustedDownloadUrl(installerUrl) || !isTrustedDownloadUrl(checksumUrl)) {
-        openFallbackReleasePage();
+    // Self-install is Windows-only; elsewhere hand off to the release page.
+    openReleasePage();
+    accept();
+#else
+    if (!m_updater) {
+        openReleasePage();
+        accept();
         return;
     }
+    if (m_updater->isInstalling())
+        return;
 
-    QString fileName = QFileInfo(m_info.installerName).fileName();
-    if (fileName.isEmpty() || !fileName.endsWith(QStringLiteral(".exe"), Qt::CaseInsensitive))
-        fileName = QStringLiteral("peekpass-%1-win64-setup.exe").arg(m_info.latestVersion);
+    m_ownsInstall = true;
+    m_updater->startInstall(m_info);
+#endif
+}
 
-    const QString tempDir = QStandardPaths::writableLocation(QStandardPaths::TempLocation);
-    QDir().mkpath(tempDir);
-    m_finalInstallerPath = QDir(tempDir).filePath(fileName);
-    m_partFilePath = m_finalInstallerPath + QStringLiteral(".part");
+void UpdateDialog::setIdleButtons()
+{
+    m_updateButton->setEnabled(true);
+    m_skipButton->setEnabled(true);
+    m_laterButton->setText(uiText("Later", "나중에"));
+}
 
-    QFile::remove(m_partFilePath);
-    m_partFile = new QFile(m_partFilePath, this);
-    if (!m_partFile->open(QIODevice::WriteOnly | QIODevice::Truncate)) {
-        delete m_partFile;
-        m_partFile = nullptr;
+void UpdateDialog::renderState(ReleaseUpdater::State state)
+{
+    switch (state) {
+    case ReleaseUpdater::State::Downloading:
+        m_updateButton->setEnabled(false);
+        m_skipButton->setEnabled(false);
+        m_laterButton->setText(uiText("Cancel", "취소"));
+        m_progressBar->setVisible(true);
+        m_progressBar->setRange(0, 100);
+        m_progressBar->setValue(0);
         m_statusLabel->setVisible(true);
         m_statusLabel->setText(
-            uiText("Could not create temporary installer file.",
-                   "임시 설치 파일을 생성하지 못했습니다."));
-        return;
-    }
-
-    m_updateButton->setEnabled(false);
-    m_skipButton->setEnabled(false);
-    m_laterButton->setText(uiText("Cancel", "취소"));
-    m_progressBar->setVisible(true);
-    m_progressBar->setRange(0, 100);
-    m_progressBar->setValue(0);
-    m_statusLabel->setVisible(true);
-    m_statusLabel->setText(
-        uiText("Downloading update installer...",
-               "업데이트 설치 파일을 다운로드하는 중입니다..."));
-
-    QNetworkRequest request(installerUrl);
-    request.setHeader(
-        QNetworkRequest::UserAgentHeader,
-        QStringLiteral("peekpass/%1").arg(QCoreApplication::applicationVersion()));
-    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
-    request.setTransferTimeout(60000);
-
-    m_downloadReply = m_network->get(request);
-    QNetworkReply* reply = m_downloadReply.data();
-
-    connect(reply, &QIODevice::readyRead, this, [this, reply] {
-        if (m_partFile && m_partFile->isOpen())
-            m_partFile->write(reply->readAll());
-    });
-
-    connect(reply, &QNetworkReply::downloadProgress, this, [this](qint64 received, qint64 total) {
-        const qint64 effectiveTotal = total > 0 ? total : m_info.installerSize;
-        if (effectiveTotal > 0) {
-            const int percent = qBound(0, static_cast<int>((received * 100) / effectiveTotal), 100);
-            m_progressBar->setRange(0, 100);
-            m_progressBar->setValue(percent);
-            m_statusLabel->setText(
-                uiText("Downloading update... %1% (%2 / %3)",
-                       "업데이트 다운로드 중... %1% (%2 / %3)")
-                    .arg(percent)
-                    .arg(formatMegabytes(received), formatMegabytes(effectiveTotal)));
-        } else {
-            m_progressBar->setRange(0, 0);
-            m_statusLabel->setText(
-                uiText("Downloading update... %1",
-                       "업데이트 다운로드 중... %1")
-                    .arg(formatMegabytes(received)));
-        }
-    });
-
-    connect(reply, &QNetworkReply::finished, this, [this, reply, checksumUrl] {
-        if (m_partFile && m_partFile->isOpen()) {
-            m_partFile->write(reply->readAll());
-            m_partFile->flush();
-            m_partFile->close();
-        }
-
-        const QNetworkReply::NetworkError netError = reply->error();
-        const int httpStatus = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-        const QString errorText = reply->errorString();
-        const QUrl finalUrl = reply->url();
-        reply->deleteLater();
-        m_downloadReply.clear();
-
-        if (netError == QNetworkReply::OperationCanceledError) {
-            cancelDownload();
-            return;
-        }
-
-        if (netError != QNetworkReply::NoError || (httpStatus != 200 && httpStatus != 0)
-            || !isTrustedDownloadUrl(finalUrl)) {
-            cancelDownload();
-            m_updateButton->setEnabled(true);
-            m_skipButton->setEnabled(true);
-            m_laterButton->setText(uiText("Later", "나중에"));
-            m_progressBar->setVisible(false);
-            m_statusLabel->setVisible(true);
-            m_statusLabel->setText(
-                !isTrustedDownloadUrl(finalUrl)
-                    ? uiText("Download redirected to an untrusted host.",
-                             "다운로드가 신뢰할 수 없는 호스트로 리디렉션되었습니다.")
-                    : uiText("Download failed: %1", "다운로드에 실패했습니다: %1").arg(errorText));
-            return;
-        }
-
+            uiText("Downloading update installer...",
+                   "업데이트 설치 파일을 다운로드하는 중입니다..."));
+        break;
+    case ReleaseUpdater::State::VerifyingChecksum:
+    case ReleaseUpdater::State::Staging:
+        m_statusLabel->setVisible(true);
         m_statusLabel->setText(
             uiText("Verifying installer checksum (SHA-256)...",
                    "설치 파일 무결성(SHA-256)을 검증하는 중입니다..."));
-        QNetworkRequest checksumRequest(checksumUrl);
-        checksumRequest.setHeader(
-            QNetworkRequest::UserAgentHeader,
-            QStringLiteral("peekpass/%1").arg(QCoreApplication::applicationVersion()));
-        checksumRequest.setAttribute(
-            QNetworkRequest::RedirectPolicyAttribute,
-            QNetworkRequest::NoLessSafeRedirectPolicy);
-        checksumRequest.setTransferTimeout(15000);
-
-        m_checksumReply = m_network->get(checksumRequest);
-        QNetworkReply* hashReply = m_checksumReply.data();
-        connect(hashReply, &QNetworkReply::finished, this, [this, hashReply] {
-            const QByteArray payload = hashReply->readAll();
-            const QNetworkReply::NetworkError hashError = hashReply->error();
-            const int hashHttpStatus = hashReply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-            const QUrl hashFinalUrl = hashReply->url();
-            hashReply->deleteLater();
-            m_checksumReply.clear();
-
-            if (hashError == QNetworkReply::OperationCanceledError) {
-                cancelDownload();
-                return;
-            }
-
-            if (hashError != QNetworkReply::NoError || (hashHttpStatus != 200 && hashHttpStatus != 0)
-                || !isTrustedDownloadUrl(hashFinalUrl)) {
-                cancelDownload();
-                m_updateButton->setEnabled(true);
-                m_skipButton->setEnabled(true);
-                m_laterButton->setText(uiText("Later", "나중에"));
-                m_progressBar->setVisible(false);
-                m_statusLabel->setVisible(true);
-                m_statusLabel->setText(
-                    uiText("Could not download release checksums for verification.",
-                           "무결성 검증용 체크섬 파일을 다운로드하지 못했습니다."));
-                return;
-            }
-
-            const QString expectedHash = UpdateChecker::parseSha256SumForFile(
-                payload,
-                QFileInfo(m_finalInstallerPath).fileName());
-            if (expectedHash.isEmpty()) {
-                cancelDownload();
-                m_updateButton->setEnabled(true);
-                m_skipButton->setEnabled(true);
-                m_laterButton->setText(uiText("Later", "나중에"));
-                m_progressBar->setVisible(false);
-                m_statusLabel->setVisible(true);
-                m_statusLabel->setText(
-                    uiText("Installer entry was not found in SHA256SUMS.txt.",
-                           "SHA256SUMS.txt에서 설치 파일 해시를 찾지 못했습니다."));
-                return;
-            }
-
-            verifyAndLaunchInstaller(expectedHash);
-        });
-    });
+        break;
+    case ReleaseUpdater::State::Launching:
+        m_progressBar->setRange(0, 100);
+        m_progressBar->setValue(100);
+        m_statusLabel->setText(
+            uiText("Launching installer and restarting peekpass...",
+                   "설치 프로그램을 실행하고 peekpass를 다시 시작합니다..."));
+        break;
+    case ReleaseUpdater::State::Launched:
+        m_ownsInstall = false;
+        accept();
+        break;
+    case ReleaseUpdater::State::Canceled:
+        m_ownsInstall = false;
+        setIdleButtons();
+        m_progressBar->setVisible(false);
+        m_statusLabel->setVisible(false);
+        break;
+    case ReleaseUpdater::State::Idle:
+    case ReleaseUpdater::State::Failed:
+        break;
+    }
 }
 
-void UpdateDialog::verifyAndLaunchInstaller(const QString& expectedSha256)
+void UpdateDialog::renderProgress(qint64 received, qint64 total)
 {
-    QFile verifyFile(m_partFilePath);
-    const qint64 fileSize = verifyFile.size();
-    QByteArray header;
-    if (verifyFile.open(QIODevice::ReadOnly)) {
-        header = verifyFile.read(2);
-        verifyFile.close();
-    }
-
-    if (header != QByteArrayLiteral("MZ")
-        || fileSize < 4096
-        || (m_info.installerSize > 0 && fileSize != m_info.installerSize)) {
-        cancelDownload();
-        m_updateButton->setEnabled(true);
-        m_skipButton->setEnabled(true);
-        m_laterButton->setText(uiText("Later", "나중에"));
-        m_progressBar->setVisible(false);
-        m_statusLabel->setVisible(true);
+    if (total > 0) {
+        const int percent = qBound(0, static_cast<int>((received * 100) / total), 100);
+        m_progressBar->setRange(0, 100);
+        m_progressBar->setValue(percent);
         m_statusLabel->setText(
-            uiText("Downloaded installer file could not be verified.",
-                   "다운로드된 설치 파일을 검증하지 못했습니다."));
-        return;
-    }
-
-    if (expectedSha256.isEmpty()) {
-        cancelDownload();
-        m_updateButton->setEnabled(true);
-        m_skipButton->setEnabled(true);
-        m_laterButton->setText(uiText("Later", "나중에"));
-        m_progressBar->setVisible(false);
-        m_statusLabel->setVisible(true);
+            uiText("Downloading update... %1% (%2 / %3)",
+                   "업데이트 다운로드 중... %1% (%2 / %3)")
+                .arg(percent)
+                .arg(formatMegabytes(received), formatMegabytes(total)));
+    } else {
+        m_progressBar->setRange(0, 0);
         m_statusLabel->setText(
-            uiText("SHA-256 verification failed. The downloaded file may be corrupted.",
-                   "SHA-256 무결성 검증에 실패했습니다. 다운로드된 파일이 손상되었을 수 있습니다."));
-        return;
+            uiText("Downloading update... %1",
+                   "업데이트 다운로드 중... %1")
+                .arg(formatMegabytes(received)));
     }
-
-    const QString actualSha256 = computeFileSha256Hex(m_partFilePath);
-    if (actualSha256.isEmpty() || actualSha256.compare(expectedSha256, Qt::CaseInsensitive) != 0) {
-        cancelDownload();
-        m_updateButton->setEnabled(true);
-        m_skipButton->setEnabled(true);
-        m_laterButton->setText(uiText("Later", "나중에"));
-        m_progressBar->setVisible(false);
-        m_statusLabel->setVisible(true);
-        m_statusLabel->setText(
-            uiText("SHA-256 verification failed. The downloaded file may be corrupted.",
-                   "SHA-256 무결성 검증에 실패했습니다. 다운로드된 파일이 손상되었을 수 있습니다."));
-        return;
-    }
-
-    if (m_partFile) {
-        delete m_partFile;
-        m_partFile = nullptr;
-    }
-
-    QFile::remove(m_finalInstallerPath);
-    if (!QFile::rename(m_partFilePath, m_finalInstallerPath)) {
-        cancelDownload();
-        m_updateButton->setEnabled(true);
-        m_skipButton->setEnabled(true);
-        m_laterButton->setText(uiText("Later", "나중에"));
-        m_progressBar->setVisible(false);
-        m_statusLabel->setVisible(true);
-        m_statusLabel->setText(
-            uiText("Could not prepare the installer executable.",
-                   "설치 실행 파일을 준비하지 못했습니다."));
-        return;
-    }
-
-    AppSettings::setSkippedUpdateVersion({});
-    m_progressBar->setRange(0, 100);
-    m_progressBar->setValue(100);
-    m_statusLabel->setText(
-        uiText("Launching installer and restarting peekpass...",
-               "설치 프로그램을 실행하고 peekpass를 다시 시작합니다..."));
-
-    const bool started = QProcess::startDetached(
-        m_finalInstallerPath,
-        {QStringLiteral("/SILENT"), QStringLiteral("/CLOSEAPPLICATIONS")});
-
-    if (!started) {
-        m_updateButton->setEnabled(true);
-        m_skipButton->setEnabled(true);
-        m_laterButton->setText(uiText("Later", "나중에"));
-        m_statusLabel->setText(
-            uiText("Could not start the installer automatically.",
-                   "설치 프로그램을 자동으로 실행하지 못했습니다."));
-        return;
-    }
-
-    accept();
-    QTimer::singleShot(100, qApp, [] {
-        QApplication::closeAllWindows();
-        QCoreApplication::quit();
-    });
 }
 
-void UpdateDialog::cancelDownload()
+void UpdateDialog::renderFailure(ReleaseUpdater::InstallError error, const QString& message)
 {
-    if (m_downloadReply) {
-        QNetworkReply* reply = m_downloadReply.data();
-        m_downloadReply.clear();
-        reply->abort();
-        reply->deleteLater();
+    m_ownsInstall = false;
+    if (error == ReleaseUpdater::InstallError::UntrustedSource) {
+        openReleasePage();
+        accept();
+        return;
     }
 
-    if (m_checksumReply) {
-        QNetworkReply* reply = m_checksumReply.data();
-        m_checksumReply.clear();
-        reply->abort();
-        reply->deleteLater();
-    }
-
-    if (m_partFile) {
-        if (m_partFile->isOpen())
-            m_partFile->close();
-        delete m_partFile;
-        m_partFile = nullptr;
-    }
-
-    if (!m_partFilePath.isEmpty()) {
-        QFile::remove(m_partFilePath);
-        m_partFilePath.clear();
-    }
+    setIdleButtons();
+    m_progressBar->setVisible(error == ReleaseUpdater::InstallError::LaunchFailed);
+    m_statusLabel->setVisible(true);
+    m_statusLabel->setText(message);
 }
+
+// ---------------------------------------------------------------------------
+// UpdateChecker
+// ---------------------------------------------------------------------------
 
 UpdateChecker& UpdateChecker::instance()
 {
@@ -890,9 +640,45 @@ UpdateChecker& UpdateChecker::instance()
 }
 
 UpdateChecker::UpdateChecker(QObject* parent)
-    : QObject(parent)
-    , m_network(new QNetworkAccessManager(this))
+    : UpdateChecker(nullptr, parent)
 {
+}
+
+UpdateChecker::UpdateChecker(ReleaseUpdater* updater, QObject* parent)
+    : QObject(parent)
+    , m_updater(updater ? updater : ReleaseUpdater::createDefault(this))
+{
+    connect(m_updater, &ReleaseUpdater::checkFinished, this, &UpdateChecker::handleCheckFinished);
+    connect(m_updater, &ReleaseUpdater::restartRequested, this, &UpdateChecker::handleRestartRequested);
+}
+
+ReleaseUpdater* UpdateChecker::updater() const
+{
+    return m_updater;
+}
+
+void UpdateChecker::setRestartHandler(std::function<void()> handler)
+{
+    m_restartHandler = std::move(handler);
+}
+
+void UpdateChecker::handleRestartRequested()
+{
+    const bool hasReceiver = isSignalConnected(QMetaMethod::fromSignal(&UpdateChecker::restartRequested));
+    if (hasReceiver)
+        emit restartRequested();
+    if (m_restartHandler) {
+        m_restartHandler();
+        return;
+    }
+    if (hasReceiver)
+        return;
+
+    // Default until DesktopLifecycle takes over ordered shutdown.
+    QTimer::singleShot(100, qApp, [] {
+        QApplication::closeAllWindows();
+        QCoreApplication::quit();
+    });
 }
 
 bool UpdateChecker::isInstalledBuild()
@@ -907,42 +693,12 @@ bool UpdateChecker::isInstalledBuild()
 
 void UpdateChecker::cleanupOldInstallers()
 {
-    const QString tempDirPath = QStandardPaths::writableLocation(QStandardPaths::TempLocation);
-    if (tempDirPath.isEmpty())
-        return;
-
-    const QDir tempDir(tempDirPath);
-    const QFileInfoList candidates = tempDir.entryInfoList(
-        {QStringLiteral("peekpass-*-setup.exe"), QStringLiteral("peekpass-*-setup.exe.part")},
-        QDir::Files);
-    const QDateTime now = QDateTime::currentDateTimeUtc();
-    for (const QFileInfo& entry : candidates) {
-        const qint64 ageSeconds = entry.lastModified().toUTC().secsTo(now);
-        if (ageSeconds >= OldTempInstallerAgeSeconds)
-            QFile::remove(entry.absoluteFilePath());
-    }
+    ReleaseUpdater::cleanupOldInstallers();
 }
 
 QString UpdateChecker::parseSha256SumForFile(const QByteArray& checksumsText, const QString& fileName)
 {
-    const QString targetName = QFileInfo(fileName.trimmed()).fileName();
-    if (targetName.isEmpty())
-        return {};
-
-    static const QRegularExpression lineRegex(
-        QStringLiteral("^\\s*([0-9a-fA-F]{64})\\s+\\*?(.+?)\\s*$"));
-    const QStringList lines = QString::fromUtf8(checksumsText).split(QLatin1Char('\n'), Qt::SkipEmptyParts);
-    for (const QString& rawLine : lines) {
-        const QRegularExpressionMatch match = lineRegex.match(rawLine.trimmed());
-        if (!match.hasMatch())
-            continue;
-
-        const QString digest = match.captured(1).toLower();
-        const QString entryName = QFileInfo(match.captured(2).trimmed()).fileName();
-        if (entryName.compare(targetName, Qt::CaseInsensitive) == 0)
-            return digest;
-    }
-    return {};
+    return ReleaseUpdater::parseSha256SumForFile(checksumsText, fileName);
 }
 
 UpdateReleaseInfo UpdateChecker::parseLatestReleaseJson(
@@ -950,84 +706,16 @@ UpdateReleaseInfo UpdateChecker::parseLatestReleaseJson(
     const QString& currentVersion,
     QString* errorMessage)
 {
-    UpdateReleaseInfo info;
-    info.currentVersion = normalizeVersionString(currentVersion);
-    info.releaseUrl = QString::fromLatin1(DefaultReleasesPageUrl);
-
-    QJsonParseError parseError{};
-    const QJsonDocument doc = QJsonDocument::fromJson(jsonPayload, &parseError);
-    if (parseError.error != QJsonParseError::NoError || !doc.isObject()) {
-        if (errorMessage) {
-            *errorMessage = uiText(
-                "Could not parse release information from GitHub.",
-                "GitHub에서 릴리스 정보를 해석하지 못했습니다.");
-        }
-        return info;
-    }
-
-    const QJsonObject root = doc.object();
-    info.tagName = root.value(QStringLiteral("tag_name")).toString().trimmed();
-    info.latestVersion = normalizeVersionString(info.tagName);
-
-    const QString htmlUrl = root.value(QStringLiteral("html_url")).toString().trimmed();
-    if (!htmlUrl.isEmpty() && isTrustedReleasePageUrl(QUrl(htmlUrl)))
-        info.releaseUrl = htmlUrl;
-
-    info.releaseNotes = root.value(QStringLiteral("body")).toString().trimmed();
-
-    bool foundCanonicalChecksums = false;
-    const QJsonArray assets = root.value(QStringLiteral("assets")).toArray();
-    for (const QJsonValue& assetVal : assets) {
-        const QJsonObject asset = assetVal.toObject();
-        const QString name = asset.value(QStringLiteral("name")).toString().trimmed();
-        const QString downloadUrl = asset.value(QStringLiteral("browser_download_url")).toString().trimmed();
-        const qint64 size = asset.value(QStringLiteral("size")).toInteger(0);
-
-        if (name.isEmpty() || downloadUrl.isEmpty())
-            continue;
-
-        if (name.endsWith(QStringLiteral("-setup.exe"), Qt::CaseInsensitive)
-            && isTrustedDownloadUrl(QUrl(downloadUrl))) {
-            if (info.installerUrl.isEmpty() || name.contains(QStringLiteral("win64"), Qt::CaseInsensitive)) {
-                info.installerName = name;
-                info.installerUrl = downloadUrl;
-                info.installerSize = size;
-            }
-        } else if (name.compare(QStringLiteral("SHA256SUMS.txt"), Qt::CaseInsensitive) == 0
-                   && isTrustedDownloadUrl(QUrl(downloadUrl))) {
-            info.checksumsUrl = downloadUrl;
-            foundCanonicalChecksums = true;
-        } else if (!foundCanonicalChecksums
-                   && name.endsWith(QStringLiteral(".sha256"), Qt::CaseInsensitive)
-                   && isTrustedDownloadUrl(QUrl(downloadUrl))) {
-            if (info.checksumsUrl.isEmpty() || name.contains(QStringLiteral("setup"), Qt::CaseInsensitive))
-                info.checksumsUrl = downloadUrl;
-        } else if (name.endsWith(QStringLiteral(".zip"), Qt::CaseInsensitive)
-                   && isTrustedDownloadUrl(QUrl(downloadUrl))) {
-            info.portableZipUrl = downloadUrl;
-        }
-    }
-
-    const QVersionNumber currentVer = QVersionNumber::fromString(info.currentVersion);
-    const QVersionNumber latestVer = QVersionNumber::fromString(info.latestVersion);
-    if (currentVer.isNull() || latestVer.isNull()) {
-        if (errorMessage) {
-            *errorMessage = uiText(
-                "Received an invalid version number from the release server.",
-                "릴리스 서버에서 올바르지 않은 버전 번호를 받았습니다.");
-        }
-        return info;
-    }
-
-    info.updateAvailable = QVersionNumber::compare(latestVer, currentVer) > 0;
-    return info;
+    return ReleaseUpdater::parseLatestReleaseJson(jsonPayload, currentVersion, errorMessage);
 }
 
 void UpdateChecker::checkForUpdates(bool interactive, QWidget* parentWidget, QSystemTrayIcon* trayIcon)
 {
-    if (m_activeReply) {
+    if (!m_updater)
+        return;
+
+    if (m_updater->isChecking()) {
         if (interactive) {
-            m_activeInteractive = true;
             if (parentWidget)
                 m_activeParent = parentWidget;
             if (trayIcon)
@@ -1037,116 +725,76 @@ void UpdateChecker::checkForUpdates(bool interactive, QWidget* parentWidget, QSy
                 m_activeDialog->raise();
                 m_activeDialog->activateWindow();
             }
+            m_updater->checkForUpdates(true);
         }
         return;
     }
 
-    const QString envApiUrl = qEnvironmentVariable("PEEKPASS_UPDATE_API_URL").trimmed();
-    const QUrl apiUrl(envApiUrl.isEmpty() ? QString::fromLatin1(DefaultLatestReleaseApiUrl) : envApiUrl);
-
-    QNetworkRequest request(apiUrl);
-    request.setHeader(
-        QNetworkRequest::UserAgentHeader,
-        QStringLiteral("peekpass/%1").arg(QCoreApplication::applicationVersion()));
-    request.setRawHeader("Accept", "application/vnd.github+json");
-    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
-    request.setTransferTimeout(15000);
-
-    m_activeInteractive = interactive;
     m_activeParent = parentWidget;
     m_activeTray = trayIcon;
-
-    m_activeReply = m_network->get(request);
-    QNetworkReply* reply = m_activeReply.data();
-
-    connect(reply, &QNetworkReply::finished, this, [this, reply] {
-        const QByteArray payload = reply->readAll();
-        const QNetworkReply::NetworkError netError = reply->error();
-        const int httpStatus = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-        const QString netErrorText = reply->errorString();
-        reply->deleteLater();
-        m_activeReply.clear();
-
-        const bool interactiveCheck = m_activeInteractive;
-        const QPointer<QWidget> safeParent = m_activeParent;
-        const QPointer<QSystemTrayIcon> safeTray = m_activeTray;
-        m_activeInteractive = false;
-        m_activeParent.clear();
-        m_activeTray.clear();
-
-        QWidget* dialogParent = (safeParent && safeParent->isVisible()) ? safeParent.data() : nullptr;
-
-        if (netError != QNetworkReply::NoError || (httpStatus != 200 && httpStatus != 0)) {
-            if (interactiveCheck) {
-                QMessageBox::warning(
-                    dialogParent,
-                    uiText("Check for updates", "업데이트 확인"),
-                    uiText("Could not check for updates.\n\n%1",
-                           "업데이트를 확인하지 못했습니다.\n\n%1")
-                        .arg(netErrorText));
-            }
-            return;
-        }
-
-        QString parseError;
-        const UpdateReleaseInfo info = parseLatestReleaseJson(
-            payload,
-            QCoreApplication::applicationVersion(),
-            &parseError);
-
-        if (!parseError.isEmpty()) {
-            if (interactiveCheck) {
-                QMessageBox::warning(
-                    dialogParent,
-                    uiText("Check for updates", "업데이트 확인"),
-                    parseError);
-            }
-            return;
-        }
-
-        AppSettings::setLastUpdateCheckEpochSeconds(QDateTime::currentSecsSinceEpoch());
-
-        if (!info.updateAvailable) {
-            if (interactiveCheck) {
-                QMessageBox::information(
-                    dialogParent,
-                    uiText("Check for updates", "업데이트 확인"),
-                    uiText("You are using the latest version (v%1).",
-                           "현재 최신 버전(v%1)을 사용 중입니다.")
-                        .arg(info.currentVersion));
-            }
-            return;
-        }
-
-        if (!interactiveCheck && info.latestVersion == AppSettings::skippedUpdateVersion())
-            return;
-
-        m_lastAvailableInfo = info;
-        if (!interactiveCheck && safeTray && safeTray->isVisible()) {
-            safeTray->showMessage(
-                QStringLiteral("peekpass"),
-                uiText("A new update (v%1) is available.",
-                       "새 업데이트(v%1)가 출시되었습니다.")
-                    .arg(info.latestVersion),
-                QSystemTrayIcon::Information,
-                5000);
-        }
-
-        showUpdateDialog(info, dialogParent);
-    });
+    m_updater->checkForUpdates(interactive);
 }
 
 void UpdateChecker::checkOnStartupIfDue(QWidget* parentWidget, QSystemTrayIcon* trayIcon)
 {
-    if (!AppSettings::autoCheckUpdatesEnabled())
+    if (!m_updater || m_updater->isChecking())
         return;
 
-    const qint64 now = QDateTime::currentSecsSinceEpoch();
-    const qint64 lastCheck = AppSettings::lastUpdateCheckEpochSeconds();
-    if (lastCheck > 0 && (now - lastCheck) < AutoCheckIntervalSeconds)
-        return;
+    m_activeParent = parentWidget;
+    m_activeTray = trayIcon;
+    if (!m_updater->checkIfDue()) {
+        m_activeParent.clear();
+        m_activeTray.clear();
+    }
+}
 
-    checkForUpdates(false, parentWidget, trayIcon);
+void UpdateChecker::handleCheckFinished(
+    ReleaseUpdater::CheckOutcome outcome,
+    const UpdateReleaseInfo& info,
+    bool interactive,
+    const QString& errorMessage)
+{
+    const QPointer<QWidget> safeParent = m_activeParent;
+    const QPointer<QSystemTrayIcon> safeTray = m_activeTray;
+    m_activeParent.clear();
+    m_activeTray.clear();
+
+    QWidget* dialogParent = (safeParent && safeParent->isVisible()) ? safeParent.data() : nullptr;
+
+    switch (outcome) {
+    case ReleaseUpdater::CheckOutcome::NetworkError:
+    case ReleaseUpdater::CheckOutcome::InvalidRelease:
+        if (interactive)
+            QMessageBox::warning(dialogParent, uiText("Check for updates", "업데이트 확인"), errorMessage);
+        return;
+    case ReleaseUpdater::CheckOutcome::UpToDate:
+        if (interactive) {
+            QMessageBox::information(
+                dialogParent,
+                uiText("Check for updates", "업데이트 확인"),
+                uiText("You are using the latest version (v%1).",
+                       "현재 최신 버전(v%1)을 사용 중입니다.")
+                    .arg(info.currentVersion));
+        }
+        return;
+    case ReleaseUpdater::CheckOutcome::SkippedVersion:
+        return;
+    case ReleaseUpdater::CheckOutcome::UpdateAvailable:
+        break;
+    }
+
+    m_lastAvailableInfo = info;
+    if (!interactive && safeTray && safeTray->isVisible()) {
+        safeTray->showMessage(
+            QStringLiteral("peekpass"),
+            uiText("A new update (v%1) is available.",
+                   "새 업데이트(v%1)가 출시되었습니다.")
+                .arg(info.latestVersion),
+            QSystemTrayIcon::Information,
+            5000);
+    }
+
+    showUpdateDialog(info, dialogParent);
 }
 
 void UpdateChecker::showUpdateDialog(const UpdateReleaseInfo& info, QWidget* parentWidget)
@@ -1158,7 +806,7 @@ void UpdateChecker::showUpdateDialog(const UpdateReleaseInfo& info, QWidget* par
         return;
     }
 
-    auto* dialog = new UpdateDialog(info, nullptr);
+    auto* dialog = new UpdateDialog(info, m_updater, nullptr);
     dialog->setAttribute(Qt::WA_DeleteOnClose);
     if (parentWidget && parentWidget->isVisible()) {
         const QRect parentGeo = parentWidget->frameGeometry();

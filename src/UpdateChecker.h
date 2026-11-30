@@ -1,5 +1,7 @@
 #pragma once
 
+#include "ReleaseUpdater.h"
+
 #include <QByteArray>
 #include <QDialog>
 #include <QObject>
@@ -7,37 +9,23 @@
 #include <QPointer>
 #include <QString>
 
-class QFile;
 class QLabel;
 class QMouseEvent;
-class QNetworkAccessManager;
-class QNetworkReply;
 class QProgressBar;
 class QPushButton;
 class QResizeEvent;
 class QSystemTrayIcon;
 
-struct UpdateReleaseInfo
-{
-    QString currentVersion;
-    QString latestVersion;
-    QString tagName;
-    QString releaseUrl;
-    QString installerUrl;
-    QString installerName;
-    qint64 installerSize = 0;
-    QString checksumsUrl;
-    QString portableZipUrl;
-    QString releaseNotes;
-    bool updateAvailable = false;
-};
-
+// Pure presentation for an available update. All download/verify/launch work is
+// delegated to ReleaseUpdater; the dialog only renders its state and progress.
 class UpdateDialog : public QDialog
 {
     Q_OBJECT
 
 public:
+    // Uses the application-wide updater owned by UpdateChecker::instance().
     explicit UpdateDialog(const UpdateReleaseInfo& info, QWidget* parent = nullptr);
+    UpdateDialog(const UpdateReleaseInfo& info, ReleaseUpdater* updater, QWidget* parent = nullptr);
     ~UpdateDialog() override;
 
     void reject() override;
@@ -49,19 +37,19 @@ protected:
     void resizeEvent(QResizeEvent* event) override;
 
 private:
+    void buildUi();
     void applyDialogStyle();
     void updateWindowMask();
-    void startInstallerDownload();
-    void verifyAndLaunchInstaller(const QString& expectedSha256);
-    void cancelDownload();
+    void openReleasePage();
+    void startUpdate();
+    void renderState(ReleaseUpdater::State state);
+    void renderProgress(qint64 received, qint64 total);
+    void renderFailure(ReleaseUpdater::InstallError error, const QString& message);
+    void setIdleButtons();
 
     UpdateReleaseInfo m_info;
-    QNetworkAccessManager* m_network = nullptr;
-    QPointer<QNetworkReply> m_downloadReply;
-    QPointer<QNetworkReply> m_checksumReply;
-    QFile* m_partFile = nullptr;
-    QString m_partFilePath;
-    QString m_finalInstallerPath;
+    QPointer<ReleaseUpdater> m_updater;
+    bool m_ownsInstall = false;
     QLabel* m_statusLabel = nullptr;
     QProgressBar* m_progressBar = nullptr;
     QPushButton* m_updateButton = nullptr;
@@ -80,10 +68,17 @@ public:
     static UpdateChecker& instance();
 
     explicit UpdateChecker(QObject* parent = nullptr);
+    UpdateChecker(ReleaseUpdater* updater, QObject* parent = nullptr);
+
+    ReleaseUpdater* updater() const;
 
     void checkForUpdates(bool interactive, QWidget* parentWidget = nullptr, QSystemTrayIcon* trayIcon = nullptr);
     void checkOnStartupIfDue(QWidget* parentWidget = nullptr, QSystemTrayIcon* trayIcon = nullptr);
     void showUpdateDialog(const UpdateReleaseInfo& info, QWidget* parentWidget = nullptr);
+
+    // Lifecycle hook: when set, called instead of the default quit when the installer
+    // has been launched. A connected restartRequested() receiver has the same effect.
+    void setRestartHandler(std::function<void()> handler);
 
     static bool isInstalledBuild();
     static void cleanupOldInstallers();
@@ -94,12 +89,23 @@ public:
         const QString& currentVersion,
         QString* errorMessage = nullptr);
 
+signals:
+    // Emitted after the verified installer was launched. If nothing handles it
+    // (no receiver and no restart handler), UpdateChecker closes all windows and quits.
+    void restartRequested();
+
 private:
-    QNetworkAccessManager* m_network = nullptr;
-    QPointer<QNetworkReply> m_activeReply;
+    void handleCheckFinished(
+        ReleaseUpdater::CheckOutcome outcome,
+        const UpdateReleaseInfo& info,
+        bool interactive,
+        const QString& errorMessage);
+    void handleRestartRequested();
+
+    QPointer<ReleaseUpdater> m_updater;
     QPointer<UpdateDialog> m_activeDialog;
     QPointer<QWidget> m_activeParent;
     QPointer<QSystemTrayIcon> m_activeTray;
-    bool m_activeInteractive = false;
+    std::function<void()> m_restartHandler;
     UpdateReleaseInfo m_lastAvailableInfo;
 };

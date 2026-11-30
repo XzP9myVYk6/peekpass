@@ -36,6 +36,8 @@ add_library(peekpass_core STATIC
     src/ItemDetailModel.h
     src/QuickWindow.cpp
     src/QuickWindow.h
+    src/ReleaseUpdater.cpp
+    src/ReleaseUpdater.h
     src/SettingsDialog.cpp
     src/SettingsDialog.h
     src/TotpGenerator.cpp
@@ -155,6 +157,9 @@ if(BUILD_TESTING)
     target_include_directories(peekpass_vault_provider_contract_tests PRIVATE tests)
     target_link_libraries(peekpass_vault_provider_contract_tests PRIVATE peekpass_core)
 
+    add_executable(peekpass_release_updater_tests tests/ReleaseUpdaterTests.cpp)
+    target_link_libraries(peekpass_release_updater_tests PRIVATE peekpass_core)
+
     if(MSVC)
         target_compile_options(peekpass_fake_pass_cli PRIVATE /utf-8)
         target_compile_options(peekpass_fake_bw_cli PRIVATE /utf-8)
@@ -164,6 +169,7 @@ if(BUILD_TESTING)
         target_compile_options(peekpass_ui_tests PRIVATE /utf-8)
         target_compile_options(peekpass_vault_item_detail_tests PRIVATE /utf-8)
         target_compile_options(peekpass_vault_provider_contract_tests PRIVATE /utf-8)
+        target_compile_options(peekpass_release_updater_tests PRIVATE /utf-8)
     endif()
 
     add_test(NAME cli_runner COMMAND peekpass_cli_runner_tests "$<TARGET_FILE:peekpass_fake_bw_cli>")
@@ -187,11 +193,13 @@ if(BUILD_TESTING)
             "$<TARGET_FILE:peekpass_fake_pass_cli>"
     )
     set_tests_properties(vault_provider_contract PROPERTIES TIMEOUT 30)
+    add_test(NAME release_updater COMMAND peekpass_release_updater_tests)
+    set_tests_properties(release_updater PROPERTIES TIMEOUT 30)
 
     if(WIN32)
         cmake_path(GET CMAKE_CXX_COMPILER PARENT_PATH PEEKPASS_COMPILER_DIR)
         cmake_path(NATIVE_PATH PEEKPASS_COMPILER_DIR NORMALIZE PEEKPASS_COMPILER_NATIVE_DIR)
-        set_property(TEST proton_pass_client quick_window cli_runner bw_client vault_item_detail vault_provider_contract APPEND PROPERTY
+        set_property(TEST proton_pass_client quick_window cli_runner bw_client vault_item_detail vault_provider_contract release_updater APPEND PROPERTY
             ENVIRONMENT_MODIFICATION
                 "PATH=path_list_prepend:$<SHELL_PATH:$<TARGET_FILE_DIR:Qt6::Core>>"
                 "PATH=path_list_prepend:${PEEKPASS_COMPILER_NATIVE_DIR}"
