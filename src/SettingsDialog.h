@@ -73,6 +73,7 @@ private:
     QCheckBox* m_notifyOnCopyCheck = nullptr;
     QCheckBox* m_credentialSessionStorageCheck = nullptr;
     QCheckBox* m_verifySessionBeforeCopyCheck = nullptr;
+    QCheckBox* m_clearHiddenVaultCacheCheck = nullptr;
     QCheckBox* m_startOnLoginCheck = nullptr;
     QCheckBox* m_autoCheckUpdatesCheck = nullptr;
     QPushButton* m_checkUpdatesButton = nullptr;

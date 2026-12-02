@@ -85,6 +85,7 @@ private:
     void invalidate(Verification reason = Verification::Failed);
     void publishStatus(const Result& result, Presentation presentation);
     void restartAutoSync();
+    void updateRetentionTimer();
     void runAction(std::function<void(PasswordManager&)> work, std::function<void(bool)> done);
     template<typename Work, typename Done>
     void run(Work work, Done done);
@@ -106,6 +107,7 @@ private:
     bool m_resetting = false;
     bool m_endingSession = false;
     bool m_visible = false;
+    bool m_clearHiddenVaultCache = false;
     bool m_lockedIntentionally = false;
     bool m_syncAfterAuth = false;
     Presentation m_presentation = Presentation::Silent;

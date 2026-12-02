@@ -45,6 +45,7 @@ const char* AutoSyncIntervalMinutesKey = "bitwarden/autoSyncIntervalMinutes";
 const char* CloseOnFocusLossKey = "window/closeOnFocusLoss";
 const char* CredentialSessionStorageEnabledKey = "security/credentialSessionStorageEnabled";
 const char* VerifySessionBeforeCopyEnabledKey = "security/verifySessionBeforeCopy";
+const char* ClearHiddenVaultCacheEnabledKey = "security/clearHiddenVaultCache";
 const char* StartOnLoginKey = "system/startOnLogin";
 const char* AutoCheckUpdatesEnabledKey = "updates/autoCheckEnabled";
 const char* LastUpdateCheckEpochSecondsKey = "updates/lastCheckEpochSeconds";
@@ -506,6 +507,16 @@ bool AppSettings::verifySessionBeforeCopyEnabled()
 void AppSettings::setVerifySessionBeforeCopyEnabled(bool enabled)
 {
     QSettings().setValue(VerifySessionBeforeCopyEnabledKey, enabled);
+}
+
+bool AppSettings::clearHiddenVaultCacheEnabled()
+{
+    return QSettings().value(ClearHiddenVaultCacheEnabledKey, false).toBool();
+}
+
+void AppSettings::setClearHiddenVaultCacheEnabled(bool enabled)
+{
+    QSettings().setValue(ClearHiddenVaultCacheEnabledKey, enabled);
 }
 
 bool AppSettings::startOnLoginEnabled()

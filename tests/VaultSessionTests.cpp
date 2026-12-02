@@ -17,7 +17,7 @@ void check(bool ok, const char* error)
         qFatal("%s", error);
 }
 
-bool until(const std::function<bool()>& condition)
+bool until(const std::function<bool()>& condition, int timeoutMs = 3000)
 {
     QElapsedTimer elapsed;
     elapsed.start();
@@ -26,7 +26,7 @@ bool until(const std::function<bool()>& condition)
         if (condition())
             return true;
         QThread::msleep(2);
-    } while (elapsed.elapsed() < 3000);
+    } while (elapsed.elapsed() < timeoutMs);
     return false;
 }
 }
@@ -147,6 +147,20 @@ int main(int argc, char** argv)
         "A stale result escaped the previous provider generation.");
 
     session.setVisible(false);
+    check(!until([&] { return !session.ready(); }, 600), "Default settings expired a hidden snapshot.");
+    session.setVisible(true);
+    session.prepareOnShow();
+    check(session.ready() && !session.working(), "Default settings reloaded the snapshot on reopen.");
+
+    AppSettings::setClearHiddenVaultCacheEnabled(true);
+    session.reloadSettings();
+    session.setVisible(false);
+    AppSettings::setClearHiddenVaultCacheEnabled(false);
+    session.reloadSettings();
+    check(!until([&] { return !session.ready(); }, 600), "Disabling cache expiry did not cancel the timer.");
+
+    AppSettings::setClearHiddenVaultCacheEnabled(true);
+    session.reloadSettings();
     check(until([&] { return !session.ready(); }), "Hidden snapshot did not expire.");
     session.setVisible(true);
     session.prepareOnShow();

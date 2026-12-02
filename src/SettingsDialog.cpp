@@ -265,6 +265,12 @@ SettingsDialog::SettingsDialog(QWidget* parent)
     m_verifySessionBeforeCopyCheck->setToolTip(
         QCoreApplication::translate("SettingsDialog", "When off (default), items copy immediately from cache and the CLI session is verified in the background. When on, each copy waits for a live CLI check first."));
 
+    m_clearHiddenVaultCacheCheck = new QCheckBox(
+        QCoreApplication::translate("SettingsDialog", "Clear vault cache after 5 minutes hidden"), this);
+    m_clearHiddenVaultCacheCheck->setChecked(AppSettings::clearHiddenVaultCacheEnabled());
+    m_clearHiddenVaultCacheCheck->setToolTip(
+        QCoreApplication::translate("SettingsDialog", "Clears vault items from memory after the quick access window has been hidden for 5 minutes. Reopening after that reloads the items from the CLI."));
+
     m_startOnLoginCheck = new QCheckBox(QCoreApplication::translate("SettingsDialog", "Start with Windows"), this);
     m_startOnLoginCheck->setChecked(AppSettings::startOnLoginEnabled());
     m_startOnLoginCheck->setToolTip(
@@ -449,6 +455,7 @@ SettingsDialog::SettingsDialog(QWidget* parent)
     auto* securityForm = makeGroup(QCoreApplication::translate("SettingsDialog", "Security and Startup"), behaviorTab);
     securityForm->addRow(m_credentialSessionStorageCheck);
     securityForm->addRow(m_verifySessionBeforeCopyCheck);
+    securityForm->addRow(m_clearHiddenVaultCacheCheck);
     securityForm->addRow(m_startOnLoginCheck);
     securityForm->addRow(m_autoCheckUpdatesCheck);
 
@@ -763,6 +770,7 @@ void SettingsDialog::saveAndAccept()
     AppSettings::setNotifyOnCopyEnabled(m_notifyOnCopyCheck->isChecked());
     AppSettings::setCredentialSessionStorageEnabled(m_credentialSessionStorageCheck->isChecked());
     AppSettings::setVerifySessionBeforeCopyEnabled(m_verifySessionBeforeCopyCheck->isChecked());
+    AppSettings::setClearHiddenVaultCacheEnabled(m_clearHiddenVaultCacheCheck->isChecked());
     AppSettings::setAutoCheckUpdatesEnabled(m_autoCheckUpdatesCheck->isChecked());
     AppSettings::setBwProgramOverride(m_bwPathEdit->text());
     AppSettings::setProtonPassProgramOverride(m_protonPassPathEdit->text());

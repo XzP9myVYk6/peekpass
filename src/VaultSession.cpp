@@ -88,6 +88,7 @@ bool VaultSession::reloadSettings()
 {
     if (m_resetting)
         return false;
+    m_clearHiddenVaultCache = AppSettings::clearHiddenVaultCacheEnabled();
     const QString id = PasswordManager::configuredProviderId();
     const bool changed = !m_manager || m_manager->providerId() != id;
     if (changed) {
@@ -108,6 +109,7 @@ bool VaultSession::reloadSettings()
         manager->reloadSettings();
         manager->applySessionStoragePreference();
     });
+    updateRetentionTimer();
     restartAutoSync();
     return changed;
 }
@@ -117,9 +119,14 @@ void VaultSession::setVisible(bool visible)
     if (m_visible == visible)
         return;
     m_visible = visible;
-    if (visible)
+    updateRetentionTimer();
+}
+
+void VaultSession::updateRetentionTimer()
+{
+    if (!m_clearHiddenVaultCache || m_visible || !m_ready)
         m_retention.stop();
-    else if (m_ready)
+    else if (!m_retention.isActive())
         m_retention.start();
 }
 
@@ -277,8 +284,7 @@ void VaultSession::load(Presentation presentation, bool sync, bool notifySync)
                 item.scrub();
             m_items = std::move(result.items);
             m_ready = true;
-            if (!m_visible && !m_retention.isActive())
-                m_retention.start();
+            updateRetentionTimer();
             restartAutoSync();
             emit itemsUpdated();
         }

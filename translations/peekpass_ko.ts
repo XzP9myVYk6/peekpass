@@ -868,6 +868,14 @@ peekpass는 앱 폴더, Proton Pass 기본 설치 경로, PATH 순서로 확인�
         <translation>보안/시작</translation>
     </message>
     <message>
+        <source>Clear vault cache after 5 minutes hidden</source>
+        <translation>창을 숨긴 지 5분 후 금고 캐시 삭제</translation>
+    </message>
+    <message>
+        <source>Clears vault items from memory after the quick access window has been hidden for 5 minutes. Reopening after that reloads the items from the CLI.</source>
+        <translation>빠른 실행 창을 숨긴 지 5분이 지나면 메모리에서 금고 항목을 삭제합니다. 이후 창을 다시 열면 CLI에서 항목을 다시 불러옵니다.</translation>
+    </message>
+    <message>
         <source>Bitwarden CLI</source>
         <translation>Bitwarden CLI</translation>
     </message>

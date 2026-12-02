@@ -86,6 +86,9 @@ public:
     static bool verifySessionBeforeCopyEnabled();
     static void setVerifySessionBeforeCopyEnabled(bool enabled);
 
+    static bool clearHiddenVaultCacheEnabled();
+    static void setClearHiddenVaultCacheEnabled(bool enabled);
+
     static bool startOnLoginEnabled();
     static bool setStartOnLoginEnabled(bool enabled, QString* errorMessage = nullptr);
     static bool applyStartupPreference(QString* errorMessage = nullptr);
