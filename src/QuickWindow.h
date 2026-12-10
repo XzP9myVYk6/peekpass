@@ -43,8 +43,8 @@ public:
     // Capability of the active provider: true when "lock" keeps the session (unlockable
     // in peekpass), false when locking signs out of the provider.
     bool supportsVaultLock() const;
-    bool lockVault(QString* errorMessage = nullptr);
-    bool logoutVault(QString* errorMessage = nullptr);
+    // Locks (or, for providers without an in-app unlock, signs out) without blocking the UI.
+    void lockVault(std::function<void(bool success, const QString& error)> done);
     void applySettings();
     void setSettingsChangedCallback(std::function<void()> callback);
     void setSettingsDialogStateCallback(std::function<void(bool)> callback);
@@ -84,7 +84,8 @@ private:
     void updateWindowSize();
     void reload();
     void startSearch(const QString& keyword);
-    QVector<VaultItem> filterCachedItems(const QString& keyword) const;
+    QVector<const VaultItem*> filterCachedItems(const QString& keyword) const;
+    void forgetSecrets();
     void restorePreservedSearch();
     void clearPreservedSearchState();
     bool shouldRestorePreservedSearch() const;
@@ -158,6 +159,9 @@ private:
     QHash<QString, QIcon> m_faviconCache;
     QSet<QString> m_pendingFavicons;
     QTimer m_debounce;
+    // Lower-cased search text per cached item, parallel to m_session.items(); rebuilt lazily.
+    mutable QStringList m_searchTexts;
+    QString m_footerKey;
     VaultSession m_session;
     ItemAction m_actions;
     AuthMode m_authMode = AuthMode::None;

@@ -42,15 +42,15 @@ This project is still early, Windows-first software.
   secure notes, cards, identities, SSH keys, Wi-Fi, aliases, custom sections,
   show/hide secret toggles, live TOTP code and countdown timer, website open/copy
   actions, notes copy, and formatted provider metadata where available.
-- Optional web favicon loading for search results.
+- Optional web favicon loading for search results (off by default).
 - System tray menu with open, sync now, lock, settings, check for updates, and quit.
-- Built-in update checker (via GitHub Releases) with SHA-256 verification,
+- Built-in update checker (via GitHub Releases) with signed SHA-256 verification,
   one-click in-app installer download and automatic restart, version skip,
   portable-mode notice, and optional startup update checks.
 - Settings actions to log out of the selected password manager or reset local
   peekpass data and return to first-run state.
 - Configurable hotkey, shortcut preset, quick window size, position, opacity, corner style, theme, font, language, result fields, result count, auto-sync interval, and focus-loss behavior.
-- Optional Windows Credential Manager session storage for Bitwarden.
+- Optional Windows Credential Manager session storage for Bitwarden (off by default).
 - Optional Windows startup registration without administrator rights.
 - English and Korean UI with Qt Linguist translation files for adding more languages.
 
@@ -143,6 +143,8 @@ shown immediately instead.
 - `src/TotpGenerator.*` - RFC 6238 TOTP code and countdown generator.
 - `src/UpdateChecker.*` - GitHub Release update checker and one-click in-app
   installer download/update dialog.
+- `src/UpdateSignature.*` - ECDSA P-256 check of the signed release checksum
+  file, with the embedded release public key.
 - `src/BwClient.*` - Bitwarden CLI wrapper for status, login, unlock, sync,
   item retrieval, sensitive field lookup, and session handling.
 - `src/ProtonPassClient.*` - Proton Pass CLI wrapper for status, login, vault
@@ -207,8 +209,12 @@ peekpass follows semantic versioning (`MAJOR.MINOR.PATCH`). Keep the version in
 The workflow creates a `peekpass-<tag>-win64.zip` package with `peekpass.exe`,
 Qt runtime DLLs from `windeployqt`, translations, `README.md`, and `LICENSE`, plus
 a `peekpass-<version>-win64-setup.exe` installer built with Inno Setup 6.3 or later,
-and `SHA256SUMS.txt` for in-app update verification. All files are attached to the
-GitHub Release. It can also be run manually from
+and `SHA256SUMS.txt` for in-app update verification. A separate publish job signs
+`SHA256SUMS.txt` with the `UPDATE_SIGNING_KEY` repository secret (an ECDSA P-256
+private key in PEM form) and adds `SHA256SUMS.txt.sig`. The job refuses to sign
+when the secret does not match the public key embedded in
+`src/UpdateSignature.h`, and the in-app updater refuses releases without a valid
+signature. All files are attached to the GitHub Release. It can also be run manually from
 the Actions tab. To rebuild an existing tag after fixing the release workflow, run the
 workflow from `main` and enter that tag in the `release_tag` input. Leave
 `release_tag` empty for a build-only manual run. Use a new version tag for each
@@ -221,7 +227,8 @@ To package a local Release build with its Qt runtime and translations, run:
 ```
 
 This creates `dist/peekpass-0.3.14-win64-setup.exe`, the portable ZIP, and
-`dist/SHA256SUMS.txt`. The script discovers Inno Setup 6 or 7 in system and
+`dist/SHA256SUMS.txt`. Local packages are not signed, so the in-app updater only
+installs releases published by the release workflow. The script discovers Inno Setup 6 or 7 in system and
 per-user installation directories; `-IsccPath` overrides it.
 
 To invoke Inno Setup directly, first assemble a Release deployment folder with
@@ -298,19 +305,28 @@ Windows startup, and closes the app.
 - Vault item fields needed for quick search and copy are cached in memory while
   the app is running.
 - In-memory vault data is cleared when the vault is locked or the app exits.
+- After the quick window has been hidden for 60 minutes (configurable under
+  **Forget secrets when hidden**), and whenever Windows locks or goes to sleep,
+  passwords, TOTP seeds, card numbers and other secret fields are dropped from
+  memory. Item names stay cached, so the hotkey still opens instantly; copying a
+  forgotten secret fetches it from the CLI again.
 - Quick access reopens immediately from its in-memory cache, including during
   background refreshes. By default, copy and detail actions run immediately from
   the cache and verify the CLI session in the background right afterward (in
   addition to periodic 15-second background checks); you can enable **Verify CLI
   session before every copy (strict)** under **Settings > Behavior** to wait for
-  a live CLI check before every copy. Failed checks or refreshes discard cached
-  data, close detail windows, and clear owned clipboard content.
+  a live CLI check before every copy. When a check finds the vault locked or
+  signed out, peekpass discards cached data, closes detail windows, and clears
+  owned clipboard content. A check or sync that fails for other reasons (offline,
+  CLI timeout, server error) keeps the cache and reports the error.
 - Passwords and TOTP codes copied to the clipboard are cleared after 30 seconds if
   peekpass still owns the same clipboard content.
 - Sensitive clipboard entries opt out of Windows clipboard history and cloud sync.
 - TOTP secrets and passwords are not written to peekpass settings.
-- Optional Windows Credential Manager storage persists the Bitwarden CLI session
-  key, not the master password.
+- **Remember Bitwarden unlock across restarts** (off by default) stores the
+  Bitwarden CLI session key, not the master password, in Windows Credential
+  Manager. Any program running as the same Windows user can read it, so leave it
+  off unless re-entering the master password after each restart is a problem.
 - Logging out runs `bw logout`, clears in-memory vault data, and removes the
   stored peekpass session.
 - Proton Pass login opens `pass-cli login` in an interactive CLI window. Follow
@@ -325,13 +341,15 @@ Windows startup, and closes the app.
   item schemas are not forced into the same display model.
 - Until a dedicated Proton Pass CLI lock-code UI exists, the tray action for
   Proton Pass safely runs `pass-cli logout` instead of `session lock`.
-- Web favicon loading is optional. When enabled, peekpass requests
+- Web favicon loading is off by default. When enabled, peekpass requests
   `/favicon.ico` directly from websites stored in matching vault items, which
   exposes those hostnames to the corresponding web servers.
 
 ## Localization
 
-English and Korean are currently supported. User-visible text is routed through
+English and Korean are currently supported. The first run follows the Windows
+display language (Korean for a Korean system, otherwise English); it can be
+changed under **Settings**. User-visible text is routed through
 the Qt translation layer, and the selected language can also apply a suitable
 default quick-access font and size.
 
@@ -345,7 +363,7 @@ See [translations/README.md](translations/README.md) for the exact steps.
 - macOS/Linux global hotkey support is not implemented yet.
 - Multi-account support is not implemented yet.
 - The app depends on the selected Bitwarden or Proton Pass CLI being installed.
-- Vault items are cached in memory for fast searching.
+- Vault item names and non-secret fields are cached in memory for fast searching.
 - YubiKey, passkey, and other hardware security key authentication flows have
   not been tested yet.
 - Proton Pass command construction and JSON parsing are covered by a fake-CLI

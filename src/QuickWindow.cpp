@@ -1,6 +1,7 @@
 #include "QuickWindow.h"
 
 #include "AppSettings.h"
+#include "CliRunner.h"
 #include "ItemDetailDialog.h"
 #include "SettingsDialog.h"
 
@@ -48,6 +49,7 @@
 
 #ifdef Q_OS_WIN
 #include <windows.h>
+#include <wtsapi32.h>
 #endif
 
 namespace
@@ -417,15 +419,38 @@ QString defaultServerUrlForMode(const QString& mode)
     return "https://vault.bitwarden.com";
 }
 
-QString displayName(const VaultItem& item)
+// Result-row settings read once per refresh instead of once per row.
+struct ResultDisplay
+{
+    bool username = true;
+    bool uri = false;
+    bool type = false;
+    bool icons = true;
+    bool favicons = true;
+    int rowHeight = 38;
+
+    static ResultDisplay fromSettings()
+    {
+        ResultDisplay display;
+        display.username = AppSettings::showResultUsername();
+        display.uri = AppSettings::showResultUri();
+        display.type = AppSettings::showResultType();
+        display.icons = AppSettings::showResultIcons();
+        display.favicons = display.icons && AppSettings::fetchFaviconsFromWeb();
+        display.rowHeight = qMax(38, AppSettings::quickFontSize() + 28);
+        return display;
+    }
+};
+
+QString displayName(const VaultItem& item, const ResultDisplay& display)
 {
     const QString name = item.name.isEmpty() ? QCoreApplication::translate("QuickWindow", "(unnamed item)") : item.name;
     QStringList fields;
 
-    if (AppSettings::showResultUsername() && !item.username.isEmpty())
+    if (display.username && !item.username.isEmpty())
         fields.push_back(item.username);
 
-    if (AppSettings::showResultUri() && !item.uris.isEmpty()) {
+    if (display.uri && !item.uris.isEmpty()) {
         QUrl url(item.uris.constFirst());
         QString host = url.host();
         if (host.isEmpty())
@@ -433,7 +458,7 @@ QString displayName(const VaultItem& item)
         fields.push_back(host);
     }
 
-    if (AppSettings::showResultType() && !item.type.isEmpty())
+    if (display.type && !item.type.isEmpty())
         fields.push_back(item.type);
 
     if (fields.isEmpty())
@@ -544,7 +569,7 @@ QIcon makeResultIcon(const VaultItem& item)
         painter.drawArc(QRectF(8, 5, 6, 12), -90 * 16, 180 * 16);
     }
 
-    if (!item.totp.isEmpty()) {
+    if (item.hasTotp()) {
         painter.setPen(Qt::NoPen);
         painter.setBrush(QColor("#5bd6ff"));
         painter.drawEllipse(QRectF(14.2, 14.2, 5.2, 5.2));
@@ -603,10 +628,6 @@ int itemMatchGroup(const VaultItem& item, const QString& needle)
     return 4;
 }
 
-int resultRowHeight()
-{
-    return qMax(38, AppSettings::quickFontSize() + 28);
-}
 }
 
 QuickWindow::QuickWindow(QWidget* parent, PasswordManager::ProviderFactory factory)
@@ -849,9 +870,9 @@ QuickWindow::QuickWindow(QWidget* parent, PasswordManager::ProviderFactory facto
         QAction* copyTotpAction = menu.addAction(QCoreApplication::translate("QuickWindow", "Copy TOTP"));
 
         if (cached) {
-            copyPasswordAction->setEnabled(!cached->password.isEmpty());
+            copyPasswordAction->setEnabled(cached->hasPassword());
             copyUsernameAction->setEnabled(ItemAction::hasPrimaryValue(*cached));
-            copyTotpAction->setEnabled(!cached->totp.isEmpty());
+            copyTotpAction->setEnabled(cached->hasTotp());
         }
 
         QAction* openWebsiteAction = nullptr;
@@ -1006,6 +1027,8 @@ QuickWindow::QuickWindow(QWidget* parent, PasswordManager::ProviderFactory facto
             setStatus(message);
         else if (m_notificationCallback)
             m_notificationCallback(message);
+        // A failed sync keeps the cache, so nothing else resets the "Syncing..." hint.
+        updateFooter();
     });
     connect(&m_session, &VaultSession::authenticationFinished, this, [this](bool success) {
         m_authPassword->clear();
@@ -1028,6 +1051,7 @@ QuickWindow::QuickWindow(QWidget* parent, PasswordManager::ProviderFactory facto
             }
         });
     connect(&m_session, &VaultSession::itemsUpdated, this, [this] {
+        m_searchTexts.clear();
         const bool hadAuth = m_authMode != AuthMode::None;
         if (hadAuth)
             hideAuthPanel();
@@ -1071,16 +1095,34 @@ QuickWindow::QuickWindow(QWidget* parent, PasswordManager::ProviderFactory facto
         if (state == Qt::ApplicationInactive)
             scheduleFocusLossCheck();
     });
+
+#ifdef Q_OS_WIN
+    // Create the native window now so lock, sleep and resume notifications arrive even
+    // before the quick window is first shown.
+    WTSRegisterSessionNotification(reinterpret_cast<HWND>(winId()), NOTIFY_FOR_THIS_SESSION);
+#endif
 }
 
 QuickWindow::~QuickWindow()
 {
+#ifdef Q_OS_WIN
+    WTSUnRegisterSessionNotification(reinterpret_cast<HWND>(winId()));
+#endif
     closeDetailWindows();
+}
+
+void QuickWindow::forgetSecrets()
+{
+    hide();
+    closeDetailWindows();
+    m_actions.wipeClipboard();
+    m_session.scrubSecrets();
 }
 
 void QuickWindow::clearVaultView()
 {
     closeDetailWindows();
+    m_searchTexts.clear();
     m_recentItemIds.clear();
     m_faviconCache.clear();
     m_pendingFavicons.clear();
@@ -1093,6 +1135,7 @@ void QuickWindow::clearVaultView()
 
 void QuickWindow::applySettings()
 {
+    m_footerKey.clear();
     reloadPasswordManager();
     applyStyle();
     updateAuthTexts();
@@ -1108,22 +1151,23 @@ void QuickWindow::applySettings()
     if (m_session.ready() && m_authMode == AuthMode::None && m_search && !m_search->text().trimmed().isEmpty()) {
         startSearch(m_search->text());
     } else if (m_list) {
+        const ResultDisplay display = ResultDisplay::fromSettings();
         for (int rowIndex = 0; rowIndex < m_list->count(); ++rowIndex) {
             QListWidgetItem* row = m_list->item(rowIndex);
             if (!row)
                 continue;
 
             const VaultItem* item = m_session.item(row->data(ItemIdRole).toString());
-            row->setSizeHint(QSize(0, resultRowHeight()));
+            row->setSizeHint(QSize(0, display.rowHeight));
             if (item)
-                row->setText(displayName(*item));
-            if (!AppSettings::showResultIcons() || !item) {
+                row->setText(displayName(*item, display));
+            if (!display.icons || !item) {
                 row->setIcon(QIcon());
                 continue;
             }
 
             row->setIcon(makeResultIcon(*item));
-            if (AppSettings::fetchFaviconsFromWeb())
+            if (display.favicons)
                 requestFaviconForRow(row, *item);
         }
     }
@@ -1166,6 +1210,8 @@ bool QuickWindow::supportsVaultLock() const
 
 void QuickWindow::prepareForShutdown()
 {
+    // Kill any running CLI call so quitting does not wait for it to time out.
+    CliRunner::abortAll();
     m_debounce.stop();
     m_actions.wipeClipboard();
     closeDetailWindows();
@@ -1375,6 +1421,11 @@ bool QuickWindow::nativeEvent(const QByteArray& eventType, void* message, qintpt
                     m_session.resume();
             });
         }
+        // Locking the workstation or going to sleep drops cached secrets; the item list stays.
+        if (msg && ((msg->message == WM_POWERBROADCAST && msg->wParam == PBT_APMSUSPEND)
+                || (msg->message == WM_WTSSESSION_CHANGE && msg->wParam == WTS_SESSION_LOCK))) {
+            forgetSecrets();
+        }
     }
 #else
     Q_UNUSED(eventType)
@@ -1400,21 +1451,13 @@ QString QuickWindow::passwordManagerName() const
     return m_session.displayName();
 }
 
-bool QuickWindow::lockVault(QString* errorMessage)
+void QuickWindow::lockVault(std::function<void(bool success, const QString& error)> done)
 {
-    const bool locked = m_session.lockAndWait(errorMessage);
     m_search->clear();
     hideAuthPanel();
     setStatus({});
     hide();
-    return locked;
-}
-
-bool QuickWindow::logoutVault(QString* errorMessage)
-{
-    m_search->clear();
-    m_authEmail->clear();
-    return m_session.logoutAndWait({}, errorMessage);
+    m_session.lock(std::move(done));
 }
 
 void QuickWindow::preloadVault()
@@ -1716,23 +1759,39 @@ void QuickWindow::updateFooter()
         updateWindowSize();
     };
 
-    while (QLayoutItem* item = m_footerLayout->takeAt(0)) {
-        if (QWidget* widget = item->widget()) {
-            widget->hide();
-            widget->deleteLater();
+    const auto clearFooter = [this] {
+        while (QLayoutItem* item = m_footerLayout->takeAt(0)) {
+            if (QWidget* widget = item->widget()) {
+                widget->hide();
+                widget->deleteLater();
+            }
+            delete item;
         }
-        delete item;
-    }
+    };
 
-    if (!AppSettings::showShortcutHints()) {
+    if (!AppSettings::showShortcutHints() || m_authMode != AuthMode::None) {
+        clearFooter();
+        m_footerKey.clear();
         hideFooter();
         return;
     }
 
-    if (m_authMode != AuthMode::None) {
-        hideFooter();
+    const bool bitwardenStyle = AppSettings::shortcutPreset() == QStringLiteral("bitwarden");
+    const bool syncing = m_session.syncing();
+    const bool lightTheme = isLightTheme();
+    // Rebuild the labels only when something they show changes; applySettings() clears the key.
+    const QString footerKey = QStringList {
+        bitwardenStyle ? QStringLiteral("bitwarden") : QStringLiteral("default"),
+        syncing ? QStringLiteral("syncing") : QStringLiteral("idle"),
+        lightTheme ? QStringLiteral("light") : QStringLiteral("dark"),
+        QCoreApplication::translate("QuickWindow", "Username"),
+    }.join(QLatin1Char('|'));
+    if (footerKey == m_footerKey && m_footerLayout->count() > 0) {
+        updateWindowSize();
         return;
     }
+    m_footerKey = footerKey;
+    clearFooter();
 
     if (m_footer) {
         m_footer->setMinimumHeight(0);
@@ -1759,7 +1818,6 @@ void QuickWindow::updateFooter()
         return column + 1;
     };
 
-    const bool bitwardenStyle = AppSettings::shortcutPreset() == QStringLiteral("bitwarden");
     const QString usernameShortcut = bitwardenStyle ? QStringLiteral("Ctrl+Enter") : QStringLiteral("Ctrl+C");
     const QString passwordShortcut = bitwardenStyle ? QStringLiteral("Enter") : QStringLiteral("Ctrl+Shift+C");
     const QString totpShortcut = bitwardenStyle ? QStringLiteral("Alt+T") : QStringLiteral("Ctrl+Alt+C");
@@ -1776,9 +1834,9 @@ void QuickWindow::updateFooter()
     addShortcut(1,
         column,
         "Ctrl+R",
-        m_session.syncing() ? QCoreApplication::translate("QuickWindow", "Syncing...") : QCoreApplication::translate("QuickWindow", "Sync"),
-        m_session.syncing()
-            ? (isLightTheme() ? QStringLiteral("#57606a") : QStringLiteral("#aeb4bf"))
+        syncing ? QCoreApplication::translate("QuickWindow", "Syncing...") : QCoreApplication::translate("QuickWindow", "Sync"),
+        syncing
+            ? (lightTheme ? QStringLiteral("#57606a") : QStringLiteral("#aeb4bf"))
             : QString());
 
     m_footerLayout->setColumnStretch(12, 1);
@@ -1854,7 +1912,7 @@ void QuickWindow::updateWindowSize()
     const int minimumHeight = m_authPanel && m_authPanel->isVisible() ? 88 : 108;
     int listHeight = 0;
     if (expanded) {
-        const int rowHeight = qMax(resultRowHeight(), m_list->sizeHintForRow(0));
+        const int rowHeight = qMax(qMax(38, AppSettings::quickFontSize() + 28), m_list->sizeHintForRow(0));
         const int availableListHeight = qMax(0, AppSettings::windowHeight() - fixedNonListHeight);
         const int naturalRows = qMin(m_list->count(), AppSettings::searchResultLimit());
         const int naturalListHeight = rowHeight * naturalRows + 10;
@@ -1924,8 +1982,9 @@ void QuickWindow::startSearch(const QString& keyword)
 
     setBusy(false);
 
-    const QVector<VaultItem> items = filterCachedItems(keyword);
+    const QVector<const VaultItem*> items = filterCachedItems(keyword);
     const int resultLimit = AppSettings::searchResultLimit();
+    const ResultDisplay display = ResultDisplay::fromSettings();
     const QString selectedItemId = currentItem()
         ? currentItem()->data(ItemIdRole).toString()
         : QString();
@@ -1940,17 +1999,18 @@ void QuickWindow::startSearch(const QString& keyword)
         const QSignalBlocker blocker(m_list);
         m_list->clear();
 
-        for (const VaultItem& item : items) {
+        for (const VaultItem* itemPointer : items) {
             if (displayed >= resultLimit)
                 break;
 
-            auto* row = new QListWidgetItem(displayName(item));
-            row->setSizeHint(QSize(0, resultRowHeight()));
+            const VaultItem& item = *itemPointer;
+            auto* row = new QListWidgetItem(displayName(item, display));
+            row->setSizeHint(QSize(0, display.rowHeight));
             row->setData(ItemIdRole, item.id);
             row->setData(FaviconHostRole, faviconHostForItem(item));
-            if (AppSettings::showResultIcons()) {
+            if (display.icons) {
                 row->setIcon(makeResultIcon(item));
-                if (AppSettings::fetchFaviconsFromWeb())
+                if (display.favicons)
                     requestFaviconForRow(row, item);
             }
             m_list->addItem(row);
@@ -1981,16 +2041,33 @@ void QuickWindow::startSearch(const QString& keyword)
     updateWindowSize();
 }
 
-QVector<VaultItem> QuickWindow::filterCachedItems(const QString& keyword) const
+QVector<const VaultItem*> QuickWindow::filterCachedItems(const QString& keyword) const
 {
-    QVector<VaultItem> filtered;
+    QVector<const VaultItem*> filtered;
     const QString needle = keyword.trimmed().toLower();
     if (needle.isEmpty())
         return filtered;
 
+    // Lowercased search text is built once per item list, not once per keystroke.
+    const QVector<VaultItem>& items = m_session.items();
+    if (m_searchTexts.size() != items.size()) {
+        m_searchTexts.clear();
+        m_searchTexts.reserve(items.size());
+        for (const VaultItem& item : items)
+            m_searchTexts.push_back(itemSearchText(item));
+    }
+
+    struct Match
+    {
+        const VaultItem* item;
+        int group;
+        int recent;
+    };
+    QVector<Match> matches;
+
     const QStringList parts = needle.split(QRegularExpression(QStringLiteral("\\s+")), Qt::SkipEmptyParts);
-    for (const VaultItem& item : m_session.items()) {
-        const QString haystack = itemSearchText(item);
+    for (int index = 0; index < items.size(); ++index) {
+        const QString& haystack = m_searchTexts.at(index);
         bool matched = true;
         for (const QString& part : parts) {
             if (!haystack.contains(part)) {
@@ -1999,24 +2076,23 @@ QVector<VaultItem> QuickWindow::filterCachedItems(const QString& keyword) const
             }
         }
 
-        if (matched)
-            filtered.push_back(item);
+        if (matched) {
+            const VaultItem& item = items.at(index);
+            matches.push_back({ &item, itemMatchGroup(item, needle), recentItemRank(item.id) });
+        }
     }
 
-    std::stable_sort(filtered.begin(), filtered.end(), [this, needle](const VaultItem& left, const VaultItem& right) {
-        const int leftGroup = itemMatchGroup(left, needle);
-        const int rightGroup = itemMatchGroup(right, needle);
-        if (leftGroup != rightGroup)
-            return leftGroup < rightGroup;
-
-        const int leftRecent = recentItemRank(left.id);
-        const int rightRecent = recentItemRank(right.id);
-        if (leftRecent != rightRecent)
-            return leftRecent < rightRecent;
-
-        return QString::localeAwareCompare(left.name, right.name) < 0;
+    std::stable_sort(matches.begin(), matches.end(), [](const Match& left, const Match& right) {
+        if (left.group != right.group)
+            return left.group < right.group;
+        if (left.recent != right.recent)
+            return left.recent < right.recent;
+        return QString::localeAwareCompare(left.item->name, right.item->name) < 0;
     });
 
+    filtered.reserve(matches.size());
+    for (const Match& match : matches)
+        filtered.push_back(match.item);
     return filtered;
 }
 

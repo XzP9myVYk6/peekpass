@@ -43,7 +43,9 @@ void ItemAction::wipeClipboard()
 
 bool ItemAction::hasPrimaryValue(const VaultItem& item)
 {
-    return !primaryCopyValue(item).text.isEmpty();
+    // A scrubbed card no longer holds its number; copying fetches it again.
+    return !primaryCopyValue(item).text.isEmpty()
+        || (item.secretsScrubbed && item.kind == ItemKind::Card);
 }
 
 ItemAction::ItemAction(VaultSession& session, int expiryMs)
@@ -113,6 +115,13 @@ void ItemAction::resolve(Request request, Completion completion)
         completion(result);
     };
 
+    // Scrubbed cache entries no longer hold secrets: ask the provider instead.
+    if (cached && cached->secretsScrubbed
+        && (field == Field::Password || field == Field::DetailItem
+            || (field == Field::Username && primaryCopyValue(*cached).text.isEmpty()))) {
+        cached = nullptr;
+    }
+
     switch (field) {
     case Field::RawText:
         resolved->text = std::move(request.value);
@@ -156,7 +165,14 @@ void ItemAction::resolve(Request request, Completion completion)
         auto* error = &resolved->result.error;
         switch (field) {
         case Field::Password: resolved->text = manager.getPassword(id, error); break;
-        case Field::Username: resolved->text = manager.getUsername(id, error); break;
+        case Field::Username: {
+            VaultItem item = manager.getItem(id, error);
+            auto primary = primaryCopyValue(item);
+            resolved->text = std::move(primary.text);
+            resolved->result.sensitive = primary.sensitive;
+            item.scrub();
+            break;
+        }
         case Field::Totp: resolved->text = manager.getTotp(id, error); break;
         case Field::DetailItem: resolved->result.item = manager.getItem(id, error); break;
         case Field::RawText: break;

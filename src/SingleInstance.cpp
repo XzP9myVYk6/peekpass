@@ -8,6 +8,30 @@
 #include <QStandardPaths>
 #include <QThread>
 
+#ifdef Q_OS_WIN
+#include <windows.h>
+#endif
+
+namespace
+{
+// Windows only lets the foreground process hand focus to another process. The relaunched
+// instance usually owns the foreground (the user just started it), so pass that right to
+// the running instance before asking it to show its window.
+void allowServerToTakeFocus(QLocalSocket& socket)
+{
+#ifdef Q_OS_WIN
+    ULONG serverProcessId = 0;
+    const auto pipe = reinterpret_cast<HANDLE>(socket.socketDescriptor());
+    if (pipe && pipe != INVALID_HANDLE_VALUE && GetNamedPipeServerProcessId(pipe, &serverProcessId) && serverProcessId)
+        AllowSetForegroundWindow(serverProcessId);
+    else
+        AllowSetForegroundWindow(ASFW_ANY);
+#else
+    Q_UNUSED(socket);
+#endif
+}
+}
+
 SingleInstance::SingleInstance(const QString& directory)
     : m_directory(directory.isEmpty()
           ? QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation)
@@ -37,6 +61,7 @@ SingleInstance::Result SingleInstance::start()
             QLocalSocket socket;
             socket.connectToServer(name);
             if (socket.waitForConnected(100)) {
+                allowServerToTakeFocus(socket);
                 socket.write("show");
                 if (socket.bytesToWrite() == 0 || socket.waitForBytesWritten(1000))
                     return Result::ActivatedExisting;

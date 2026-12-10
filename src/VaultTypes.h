@@ -208,6 +208,43 @@ struct VaultItem
     QString deletedDate;
     QStringList uris;
     QVector<VaultDetailSection> providerSections;
+    // Set by scrubSecrets(): the secret fields below were wiped from this cached copy and must be
+    // fetched from the provider again. The flags remember which secrets existed for the UI.
+    bool secretsScrubbed = false;
+    bool scrubbedPassword = false;
+    bool scrubbedTotp = false;
+
+    bool hasPassword() const { return !password.isEmpty() || scrubbedPassword; }
+    bool hasTotp() const { return !totp.isEmpty() || scrubbedTotp; }
+
+    // Wipes only secret values (passwords, TOTP seeds, card numbers/codes, document numbers,
+    // private keys, hidden fields) and keeps everything search and the result list need.
+    void scrubSecrets()
+    {
+        if (secretsScrubbed)
+            return;
+        scrubbedPassword = !password.isEmpty();
+        scrubbedTotp = !totp.isEmpty();
+        scrubSecretString(password);
+        scrubSecretString(totp);
+        scrubSecretString(card.number);
+        scrubSecretString(card.securityCode);
+        scrubSecretString(identity.socialSecurityNumber);
+        scrubSecretString(identity.passportNumber);
+        scrubSecretString(identity.licenseNumber);
+        scrubSecretString(sshKey.privateKey);
+        for (VaultCustomField& field : customFields) {
+            if (field.typeCode == 1)
+                scrubSecretString(field.value);
+        }
+        for (VaultDetailSection& section : providerSections) {
+            for (VaultDetailField& field : section.fields) {
+                if (field.sensitive || field.totpSecret)
+                    scrubSecretString(field.value);
+            }
+        }
+        secretsScrubbed = true;
+    }
 
     void scrub()
     {

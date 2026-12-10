@@ -876,6 +876,18 @@ peekpass는 앱 폴더, Proton Pass 기본 설치 경로, PATH 순서로 확인�
         <translation>빠른 실행 창을 숨긴 지 5분이 지나면 메모리에서 금고 항목을 삭제합니다. 이후 창을 다시 열면 CLI에서 항목을 다시 불러옵니다.</translation>
     </message>
     <message>
+        <source>Forget secrets when hidden</source>
+        <translation>숨긴 후 비밀 정보 삭제</translation>
+    </message>
+    <message>
+        <source>Never</source>
+        <translation>안 함</translation>
+    </message>
+    <message>
+        <source>Drops passwords, TOTP seeds and other secret fields from memory after the window has been hidden this long, and whenever Windows locks or sleeps. Item names stay, so search still opens instantly; copying then fetches the secret from the CLI.</source>
+        <translation>창을 이 시간 동안 숨겨 두거나 Windows가 잠기거나 절전 모드로 들어가면 비밀번호, TOTP 시드 등 비밀 필드를 메모리에서 삭제합니다. 항목 이름은 남아 있어 검색은 바로 열리며, 복사할 때 CLI에서 비밀 정보를 다시 가져옵니다.</translation>
+    </message>
+    <message>
         <source>Bitwarden CLI</source>
         <translation>Bitwarden CLI</translation>
     </message>
@@ -960,8 +972,12 @@ peekpass는 앱 폴더, Proton Pass 기본 설치 경로, PATH 순서로 확인�
         <translation>포커스 해제 시 닫기</translation>
     </message>
     <message>
-        <source>Secure session storage</source>
-        <translation>보안 저장소에 세션 저장</translation>
+        <source>Remember Bitwarden unlock across restarts</source>
+        <translation>재시작 후에도 Bitwarden 잠금 해제 유지</translation>
+    </message>
+    <message>
+        <source>Saves the Bitwarden CLI session key in Windows Credential Manager so the vault stays unlocked after peekpass or Windows restarts. Any program running as your Windows user can read it.</source>
+        <translation>Bitwarden CLI 세션 키를 Windows 자격 증명 관리자에 저장해 peekpass나 Windows를 다시 시작해도 금고가 잠금 해제된 상태로 유지됩니다. 같은 Windows 사용자로 실행되는 모든 프로그램이 이 키를 읽을 수 있습니다.</translation>
     </message>
     <message>
         <source>Start with Windows</source>
@@ -1304,6 +1320,14 @@ Esc: 닫기</translation>
     <message>
         <source>Could not download release checksums for verification.</source>
         <translation>무결성 검증용 체크섬 파일을 다운로드하지 못했습니다.</translation>
+    </message>
+    <message>
+        <source>Could not download the release signature for verification.</source>
+        <translation>검증할 릴리스 서명을 다운로드하지 못했습니다.</translation>
+    </message>
+    <message>
+        <source>The update is not signed by the peekpass release key.</source>
+        <translation>업데이트가 peekpass 릴리스 키로 서명되어 있지 않습니다.</translation>
     </message>
     <message>
         <source>Installer entry was not found in SHA256SUMS.txt.</source>

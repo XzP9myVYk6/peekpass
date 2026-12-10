@@ -5,6 +5,7 @@
 #include <QFileInfo>
 #include <QFontDatabase>
 #include <QKeySequence>
+#include <QLocale>
 #include <QSettings>
 #include <QStringList>
 
@@ -16,6 +17,8 @@ constexpr int DefaultWindowPosition = 0;
 constexpr int DefaultSearchResultLimit = 8;
 constexpr int DefaultReopenRetentionSeconds = 10;
 constexpr int DefaultAutoSyncIntervalMinutes = 5;
+constexpr int DefaultSecretRetentionMinutes = 60;
+constexpr int MaxSecretRetentionMinutes = 1440;
 constexpr int DefaultQuickFontSize = 13;
 constexpr double DefaultWindowOpacity = 0.96;
 const char* DefaultTheme = "dark";
@@ -46,6 +49,7 @@ const char* CloseOnFocusLossKey = "window/closeOnFocusLoss";
 const char* CredentialSessionStorageEnabledKey = "security/credentialSessionStorageEnabled";
 const char* VerifySessionBeforeCopyEnabledKey = "security/verifySessionBeforeCopy";
 const char* ClearHiddenVaultCacheEnabledKey = "security/clearHiddenVaultCache";
+const char* SecretRetentionMinutesKey = "security/secretRetentionMinutes";
 const char* StartOnLoginKey = "system/startOnLogin";
 const char* AutoCheckUpdatesEnabledKey = "updates/autoCheckEnabled";
 const char* LastUpdateCheckEpochSecondsKey = "updates/lastCheckEpochSeconds";
@@ -325,7 +329,8 @@ void AppSettings::setShowResultIcons(bool enabled)
 
 bool AppSettings::fetchFaviconsFromWeb()
 {
-    return QSettings().value(FetchFaviconsFromWebKey, true).toBool();
+    // Off by default: favicon requests reveal the sites in the vault to the network.
+    return QSettings().value(FetchFaviconsFromWebKey, false).toBool();
 }
 
 void AppSettings::setFetchFaviconsFromWeb(bool enabled)
@@ -491,7 +496,8 @@ void AppSettings::setCloseOnFocusLoss(bool enabled)
 
 bool AppSettings::credentialSessionStorageEnabled()
 {
-    return QSettings().value(CredentialSessionStorageEnabledKey, true).toBool();
+    // Off by default: a stored session lets anyone running as this user read the vault.
+    return QSettings().value(CredentialSessionStorageEnabledKey, false).toBool();
 }
 
 void AppSettings::setCredentialSessionStorageEnabled(bool enabled)
@@ -517,6 +523,18 @@ bool AppSettings::clearHiddenVaultCacheEnabled()
 void AppSettings::setClearHiddenVaultCacheEnabled(bool enabled)
 {
     QSettings().setValue(ClearHiddenVaultCacheEnabledKey, enabled);
+}
+
+int AppSettings::secretRetentionMinutes()
+{
+    return qBound(0,
+        QSettings().value(SecretRetentionMinutesKey, DefaultSecretRetentionMinutes).toInt(),
+        MaxSecretRetentionMinutes);
+}
+
+void AppSettings::setSecretRetentionMinutes(int minutes)
+{
+    QSettings().setValue(SecretRetentionMinutesKey, qBound(0, minutes, MaxSecretRetentionMinutes));
 }
 
 bool AppSettings::startOnLoginEnabled()
@@ -725,16 +743,24 @@ void AppSettings::setCustomBitwardenServerUrl(const QString& url)
     QSettings().setValue(CustomBitwardenServerUrlKey, url.trimmed());
 }
 
+namespace
+{
+QString defaultLanguage()
+{
+    return QLocale::system().language() == QLocale::Korean ? QStringLiteral("ko") : QStringLiteral("en");
+}
+}
+
 QString AppSettings::language()
 {
-    const QString value = QSettings().value(LanguageKey, "ko").toString().trimmed().toLower();
-    return value.isEmpty() ? QStringLiteral("ko") : value;
+    const QString value = QSettings().value(LanguageKey).toString().trimmed().toLower();
+    return value.isEmpty() ? defaultLanguage() : value;
 }
 
 void AppSettings::setLanguage(const QString& language)
 {
     const QString normalized = language.trimmed().toLower();
-    QSettings().setValue(LanguageKey, normalized.isEmpty() ? QStringLiteral("ko") : normalized);
+    QSettings().setValue(LanguageKey, normalized.isEmpty() ? defaultLanguage() : normalized);
 }
 
 QString AppSettings::defaultHotkeyText()

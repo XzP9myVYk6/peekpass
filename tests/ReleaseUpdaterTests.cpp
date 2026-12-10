@@ -4,6 +4,7 @@
 #include "AppSettings.h"
 #include "ReleaseUpdater.h"
 #include "UpdateChecker.h"
+#include "UpdateSignature.h"
 
 #include <QCoreApplication>
 #include <QCryptographicHash>
@@ -186,6 +187,8 @@ const QString ChecksumsUrl = QStringLiteral(
     "https://github.com/XzP9myVYk6/peekpass/releases/download/v0.3.7/SHA256SUMS.txt");
 const QString ChecksumsCdnUrl = QStringLiteral(
     "https://objects.githubusercontent.com/github-production-release-asset/SHA256SUMS.txt");
+const QString SignatureUrl = QStringLiteral(
+    "https://github.com/XzP9myVYk6/peekpass/releases/download/v0.3.7/SHA256SUMS.txt.sig");
 const QString EvilUrl = QStringLiteral("https://evil.example.com/peekpass-0.3.7-win64-setup.exe");
 
 QByteArray makeInstallerBytes(int size = 10000, const QByteArray& header = QByteArrayLiteral("MZ"))
@@ -209,6 +212,12 @@ QByteArray checksumsFor(const QByteArray& installer, const QString& name = Insta
         .toUtf8();
 }
 
+// Stand-in for the ECDSA signature: tests swap in a verifier that accepts exactly this.
+QByteArray fakeSignatureFor(const QByteArray& checksums)
+{
+    return QByteArrayLiteral("test-signature:") + sha256Hex(checksums).toLatin1();
+}
+
 QList<QByteArray> split(const QByteArray& bytes, int parts = 4)
 {
     QList<QByteArray> chunks;
@@ -218,28 +227,31 @@ QList<QByteArray> split(const QByteArray& bytes, int parts = 4)
     return chunks;
 }
 
-QByteArray releaseJson(qint64 installerSize, const QString& tag = QStringLiteral("v0.3.7"))
+QByteArray releaseJson(qint64 installerSize, const QString& tag = QStringLiteral("v0.3.7"), bool signedRelease = true)
 {
+    const QString signatureAsset = signedRelease
+        ? QStringLiteral(R"(, { "name": "SHA256SUMS.txt.sig", "browser_download_url": "%1", "size": 96 })").arg(SignatureUrl)
+        : QString();
     return QStringLiteral(R"({
         "tag_name": "%1",
         "html_url": "https://github.com/XzP9myVYk6/peekpass/releases/tag/%1",
         "body": "Release notes",
         "assets": [
             { "name": "%2", "browser_download_url": "%3", "size": %4 },
-            { "name": "SHA256SUMS.txt", "browser_download_url": "%5", "size": 256 }
+            { "name": "SHA256SUMS.txt", "browser_download_url": "%5", "size": 256 }%6
         ]
     })")
         .arg(tag, InstallerName, InstallerUrl)
         .arg(installerSize)
-        .arg(ChecksumsUrl)
+        .arg(ChecksumsUrl, signatureAsset)
         .toUtf8();
 }
 
-UpdateReleaseInfo releaseInfo(qint64 installerSize)
+UpdateReleaseInfo releaseInfo(qint64 installerSize, bool signedRelease = true)
 {
     QString error;
     UpdateReleaseInfo info = ReleaseUpdater::parseLatestReleaseJson(
-        releaseJson(installerSize), QStringLiteral("0.3.6"), &error);
+        releaseJson(installerSize, QStringLiteral("v0.3.7"), signedRelease), QStringLiteral("0.3.6"), &error);
     check(error.isEmpty(), QStringLiteral("fixture release JSON failed to parse: %1").arg(error));
     return info;
 }
@@ -255,6 +267,9 @@ struct Harness
         updater.setReleaseApiUrl(QUrl(ApiUrl));
         updater.setCurrentVersion(QStringLiteral("0.3.6"));
         updater.setClock([this] { return clock; });
+        updater.setSignatureVerifier([](const QByteArray& message, const QByteArray& signature) {
+            return signature.trimmed() == fakeSignatureFor(message);
+        });
 
         QObject::connect(&updater, &ReleaseUpdater::restartRequested, [this] { ++restartCount; });
         QObject::connect(&updater, &ReleaseUpdater::installFailed,
@@ -283,10 +298,20 @@ struct Harness
         transport->responses.insert(InstallerUrl, response);
     }
 
+    // Serves the checksum file and, unless replaced by serveSignature(), a valid signature.
     void serveChecksums(const QByteArray& text, ScriptedResponse response = {})
     {
         response.chunks = {text};
         transport->responses.insert(ChecksumsUrl, response);
+        ScriptedResponse signature;
+        signature.chunks = {fakeSignatureFor(text) + QByteArrayLiteral("\n")};
+        transport->responses.insert(SignatureUrl, signature);
+    }
+
+    void serveSignature(const QByteArray& signature, ScriptedResponse response = {})
+    {
+        response.chunks = {signature};
+        transport->responses.insert(SignatureUrl, response);
     }
 
     bool runInstall(const UpdateReleaseInfo& info)
@@ -422,8 +447,119 @@ void testValidUpdateFullInstall()
     check(h.transport->purposes == QList<ReleaseTransport::Purpose>{
               ReleaseTransport::Purpose::ReleaseMetadata,
               ReleaseTransport::Purpose::Installer,
-              ReleaseTransport::Purpose::Checksums},
+              ReleaseTransport::Purpose::Checksums,
+              ReleaseTransport::Purpose::Signature},
         "Unexpected transport request sequence.");
+    check(h.checkInfo.checksumsSignatureUrl == SignatureUrl, "Signature asset was not picked up.");
+}
+
+void testUnsignedReleaseFallsBack()
+{
+    Harness h;
+    const UpdateReleaseInfo info = releaseInfo(10000, false);
+    check(info.checksumsSignatureUrl.isEmpty(), "Unsigned release reported a signature URL.");
+    h.updater.startInstall(info);
+    expectFailure(h, ReleaseUpdater::InstallError::UntrustedSource, QStringLiteral("unsigned release"));
+    check(h.transport->requested.isEmpty(), "Unsigned release was downloaded.");
+}
+
+void testBadSignature()
+{
+    const QByteArray installer = makeInstallerBytes();
+    {
+        Harness h;
+        h.serveInstaller(installer);
+        h.serveChecksums(checksumsFor(installer));
+        h.serveSignature(QByteArrayLiteral("test-signature:0000"));
+        check(h.runInstall(releaseInfo(installer.size())), "Bad signature did not settle.");
+        expectFailure(h, ReleaseUpdater::InstallError::SignatureInvalid, QStringLiteral("bad signature"));
+    }
+    {
+        // Checksums swapped for an attacker's file that still carries the old signature.
+        Harness h;
+        QByteArray evil = makeInstallerBytes();
+        evil[6000] = static_cast<char>(evil[6000] ^ 0x11);
+        h.serveInstaller(evil);
+        h.serveChecksums(checksumsFor(evil));
+        h.serveSignature(fakeSignatureFor(checksumsFor(installer)));
+        check(h.runInstall(releaseInfo(evil.size())), "Swapped checksums did not settle.");
+        expectFailure(h, ReleaseUpdater::InstallError::SignatureInvalid, QStringLiteral("swapped checksums"));
+    }
+    {
+        Harness h;
+        h.serveInstaller(installer);
+        h.serveChecksums(checksumsFor(installer));
+        h.serveSignature(QByteArray(8 * 1024, 'A'));
+        check(h.runInstall(releaseInfo(installer.size())), "Oversized signature did not settle.");
+        expectFailure(h, ReleaseUpdater::InstallError::SignatureInvalid, QStringLiteral("oversized signature"));
+    }
+}
+
+void testSignatureDownloadFailure()
+{
+    const QByteArray installer = makeInstallerBytes();
+    {
+        Harness h;
+        h.serveInstaller(installer);
+        h.serveChecksums(checksumsFor(installer));
+        h.transport->responses.remove(SignatureUrl);
+        check(h.runInstall(releaseInfo(installer.size())), "Missing signature did not settle.");
+        expectFailure(h, ReleaseUpdater::InstallError::ChecksumDownloadFailed, QStringLiteral("signature 404"));
+    }
+    {
+        Harness h;
+        h.serveInstaller(installer);
+        h.serveChecksums(checksumsFor(installer));
+        ScriptedResponse response;
+        response.redirects = {QUrl(QStringLiteral("https://evil.example.com/SHA256SUMS.txt.sig"))};
+        h.serveSignature(fakeSignatureFor(checksumsFor(installer)), response);
+        check(h.runInstall(releaseInfo(installer.size())), "Untrusted signature redirect did not settle.");
+        expectFailure(h, ReleaseUpdater::InstallError::UntrustedRedirect, QStringLiteral("signature redirect"));
+    }
+}
+
+void testUpdateSignature()
+{
+    using UpdateSignature::derToP1363;
+    const QByteArray r32 = QByteArray::fromHex("0d322f456e40248437cab6ebe095ca848df17f979cefc290586601c23a498ebc");
+    const QByteArray s32 = QByteArray::fromHex("ff55a68ac538c002aabf332f3cfd3148bd236b4846614db4d72ed619d2d021b3");
+    const QByteArray der = QByteArray::fromBase64(
+        "MEUCIA0yL0VuQCSEN8q26+CVyoSN8X+XnO/CkFhmAcI6SY68AiEA/1WmisU4wAKqvzMvPP0xSL0ja0hGYU201y7WGdLQIbM=");
+    check(derToP1363(der) == r32 + s32, "DER signature did not convert to r || s.");
+
+    // Short integers are left-padded.
+    check(derToP1363(QByteArray::fromHex("3006020101020102"))
+            == QByteArray(31, '\0') + QByteArray(1, '\1') + QByteArray(31, '\0') + QByteArray(1, '\2'),
+        "Short DER integers were not padded.");
+    check(derToP1363({}).isEmpty(), "Empty signature was accepted.");
+    check(derToP1363(der.left(der.size() - 1)).isEmpty(), "Truncated signature was accepted.");
+    check(derToP1363(der + QByteArray(1, '\0')).isEmpty(), "Trailing bytes were accepted.");
+    check(derToP1363(QByteArray::fromHex("3006020181020102")).isEmpty(), "Negative integer was accepted.");
+    check(derToP1363(QByteArray::fromHex("300702020001020102")).isEmpty(), "Non-minimal integer was accepted.");
+    QByteArray tooLong = QByteArray::fromHex("3025022101") + QByteArray(32, '\1') + QByteArray::fromHex("020101");
+    tooLong[1] = static_cast<char>(tooLong.size() - 2);
+    check(derToP1363(tooLong).isEmpty(), "Oversized integer was accepted.");
+
+    check(!UpdateSignature::verifyReleaseSignature(QByteArrayLiteral("x"), QByteArrayLiteral("not base64!")),
+        "Garbage release signature was accepted.");
+    check(QByteArray::fromHex(UpdateSignature::PublicKeyHex).size() == 64, "Release public key is not 64 bytes.");
+
+    // Throwaway key and signature made with:
+    //   openssl dgst -sha256 -sign test.pem msg.txt
+    const QByteArray testKey = QByteArray::fromHex(
+        "d047c243a3b9707673eb04abad98c0c1141cb3f35a56e2ccb878b020fddd81c2"
+        "35073a89bb9fe32f557db5f567f3b0a5a4d7d9c9d492945863601205f529bb2d");
+    const QByteArray message = QByteArrayLiteral("abc123  peekpass-0.3.7-win64-setup.exe\r\n");
+#ifdef Q_OS_WIN
+    check(UpdateSignature::verifyP256(testKey, message, der), "Valid ECDSA signature was rejected.");
+    check(!UpdateSignature::verifyP256(testKey, message + QByteArrayLiteral("x"), der),
+        "Signature verified for a different message.");
+    QByteArray otherKey = testKey;
+    otherKey[63] = static_cast<char>(otherKey[63] ^ 0x01);
+    check(!UpdateSignature::verifyP256(otherKey, message, der), "Signature verified with the wrong key.");
+#else
+    check(!UpdateSignature::verifyP256(testKey, message, der), "Non-Windows build claimed to verify a signature.");
+#endif
 }
 
 void testUntrustedSourceUrl()
@@ -728,6 +864,10 @@ int main(int argc, char* argv[])
     testPurePolicy();
     testValidUpdateFullInstall();
     testUntrustedSourceUrl();
+    testUnsignedReleaseFallsBack();
+    testBadSignature();
+    testSignatureDownloadFailure();
+    testUpdateSignature();
     testUntrustedInstallerRedirect();
     testUntrustedChecksumsRedirect();
     testChecksumsDownloadFailure();

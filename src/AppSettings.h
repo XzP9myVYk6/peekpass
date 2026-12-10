@@ -89,6 +89,11 @@ public:
     static bool clearHiddenVaultCacheEnabled();
     static void setClearHiddenVaultCacheEnabled(bool enabled);
 
+    // Minutes the window may stay hidden before passwords, TOTP seeds and other secret
+    // fields are dropped from memory. 0 keeps them until the vault locks.
+    static int secretRetentionMinutes();
+    static void setSecretRetentionMinutes(int minutes);
+
     static bool startOnLoginEnabled();
     static bool setStartOnLoginEnabled(bool enabled, QString* errorMessage = nullptr);
     static bool applyStartupPreference(QString* errorMessage = nullptr);

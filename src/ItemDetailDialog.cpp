@@ -428,6 +428,7 @@ ItemDetailDialog::ItemDetailDialog(const QString& itemId,
     auto* headerRow = new QHBoxLayout;
     headerRow->setContentsMargins(0, 0, 0, 0);
     m_windowTitleLabel = new QLabel(QCoreApplication::translate("QuickWindow", "Details"), this);
+    m_windowTitleLabel->setTextFormat(Qt::PlainText);
     m_windowTitleLabel->setObjectName("detailWindowTitle");
     m_windowTitleLabel->setAttribute(Qt::WA_TransparentForMouseEvents);
     headerRow->addWidget(m_windowTitleLabel);
@@ -601,6 +602,7 @@ void ItemDetailDialog::rebuildContent()
 
     if (!m_errorMessage.isEmpty()) {
         auto* errorLabel = new QLabel(m_errorMessage, this);
+        errorLabel->setTextFormat(Qt::PlainText);
         errorLabel->setObjectName("detailLoading");
         errorLabel->setWordWrap(true);
         m_contentLayout->addWidget(errorLabel);
@@ -623,6 +625,7 @@ void ItemDetailDialog::rebuildContent()
             headerLayout->setSpacing(8);
             if (!title.isEmpty()) {
                 auto* titleLabel = new QLabel(title, card);
+                titleLabel->setTextFormat(Qt::PlainText);
                 titleLabel->setObjectName("detailSectionTitle");
                 headerLayout->addWidget(titleLabel);
             }
@@ -639,11 +642,13 @@ void ItemDetailDialog::rebuildContent()
 
     const auto addFieldRow = [this](QGridLayout* form, int row, const ItemDetailModel::DetailRow& detail) {
         auto* labelWidget = new QLabel(detail.label, this);
+        labelWidget->setTextFormat(Qt::PlainText);
         labelWidget->setObjectName("detailLabel");
 
         const QString maskedText = detail.sensitive ? detail.maskedValue : detail.displayValue;
 
         auto* valueWidget = new QLabel(maskedText, this);
+        valueWidget->setTextFormat(Qt::PlainText);
         valueWidget->setObjectName("detailValue");
         valueWidget->setWordWrap(true);
         valueWidget->setMinimumWidth(0);
@@ -709,6 +714,7 @@ void ItemDetailDialog::rebuildContent()
 
     const auto addLiveTotpRow = [this](QGridLayout* form, int row, const ItemDetailModel::DetailRow& detail) {
         auto* labelWidget = new QLabel(detail.label, this);
+        labelWidget->setTextFormat(Qt::PlainText);
         labelWidget->setObjectName("detailLabel");
 
         auto* valueRow = new QHBoxLayout;
@@ -751,6 +757,7 @@ void ItemDetailDialog::rebuildContent()
         const QString trimmed = detail.rawValue;
 
         auto* labelWidget = new QLabel(detail.label, this);
+        labelWidget->setTextFormat(Qt::PlainText);
         labelWidget->setObjectName("detailLabel");
 
         auto* valueWidget = new QLabel(linkedSingleWebsiteMarkup(trimmed), this);
@@ -811,6 +818,7 @@ void ItemDetailDialog::rebuildContent()
         }
 
         auto* titleLabel = new QLabel(presentation.title, this);
+        titleLabel->setTextFormat(Qt::PlainText);
         titleLabel->setObjectName("detailHeader");
         titleLabel->setWordWrap(true);
         titleLabel->setMinimumWidth(0);
@@ -819,6 +827,7 @@ void ItemDetailDialog::rebuildContent()
         headerRowLayout->addWidget(titleLabel, 1, Qt::AlignVCenter);
 
         auto* badgeLabel = new QLabel(presentation.badge, this);
+        badgeLabel->setTextFormat(Qt::PlainText);
         badgeLabel->setObjectName("detailBadge");
         badgeLabel->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
         headerRowLayout->addWidget(badgeLabel, 0, Qt::AlignRight | Qt::AlignVCenter);

@@ -1,10 +1,12 @@
 #include "CliRunner.h"
 
 #include <QCoreApplication>
+#include <QDeadlineTimer>
 #include <QProcess>
 #include <QRegularExpression>
 
 #include <algorithm>
+#include <atomic>
 
 #ifdef Q_OS_WIN
 #include <windows.h>
@@ -12,6 +14,9 @@
 
 namespace
 {
+std::atomic_bool AbortRequested { false };
+constexpr int AbortPollMs = 100;
+
 const QStringList ProviderSecretKeys = {
     QStringLiteral("BW_SESSION"),
     QStringLiteral("BW_PASSWORD"),
@@ -182,23 +187,49 @@ QMutexLocker<QRecursiveMutex> CliRunner::lock() const
     return QMutexLocker<QRecursiveMutex>(&m_mutex);
 }
 
+void CliRunner::abortAll()
+{
+    AbortRequested = true;
+}
+
+bool CliRunner::aborted()
+{
+    return AbortRequested;
+}
+
 CliCommandResult CliRunner::run(const CliCommandRequest& request) const
 {
     const auto locker = lock();
     QProcess process;
     configureProcess(process, request);
-    process.start();
 
     CliCommandResult result;
+    if (AbortRequested) {
+        finishResult(request, process, result);
+        return result;
+    }
+
+    process.start();
     result.started = process.waitForStarted(3000);
     if (result.started) {
         if (!request.stdIn.isEmpty())
             process.write(request.stdIn);
         process.closeWriteChannel();
 
-        if (!process.waitForFinished(request.timeoutMs)) {
-            result.timedOut = process.error() == QProcess::Timedout;
-            killIfRunning(process);
+        // Wait in short slices so abortAll() can stop a slow command during shutdown.
+        const QDeadlineTimer deadline(request.timeoutMs);
+        bool finished = false;
+        while (!finished) {
+            const qint64 remaining = deadline.isForever() ? AbortPollMs : deadline.remainingTime();
+            finished = process.waitForFinished(int(qBound(qint64(1), remaining, qint64(AbortPollMs))));
+            if (finished || process.state() == QProcess::NotRunning)
+                break;
+            if (AbortRequested || deadline.hasExpired()) {
+                // An aborted command reports as timed out so callers treat it as a failure.
+                result.timedOut = true;
+                killIfRunning(process);
+                break;
+            }
         }
         result.crashed = process.exitStatus() == QProcess::CrashExit;
         result.exitCode = process.exitCode();

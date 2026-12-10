@@ -254,9 +254,11 @@ SettingsDialog::SettingsDialog(QWidget* parent)
     m_notifyOnCopyCheck->setChecked(AppSettings::notifyOnCopyEnabled());
 
     m_credentialSessionStorageCheck = new QCheckBox(
-        QCoreApplication::translate("SettingsDialog", "Secure session storage"),
+        QCoreApplication::translate("SettingsDialog", "Remember Bitwarden unlock across restarts"),
         this);
     m_credentialSessionStorageCheck->setChecked(AppSettings::credentialSessionStorageEnabled());
+    m_credentialSessionStorageCheck->setToolTip(
+        QCoreApplication::translate("SettingsDialog", "Saves the Bitwarden CLI session key in Windows Credential Manager so the vault stays unlocked after peekpass or Windows restarts. Any program running as your Windows user can read it."));
 
     m_verifySessionBeforeCopyCheck = new QCheckBox(
         QCoreApplication::translate("SettingsDialog", "Verify CLI session before every copy (strict)"),
@@ -270,6 +272,15 @@ SettingsDialog::SettingsDialog(QWidget* parent)
     m_clearHiddenVaultCacheCheck->setChecked(AppSettings::clearHiddenVaultCacheEnabled());
     m_clearHiddenVaultCacheCheck->setToolTip(
         QCoreApplication::translate("SettingsDialog", "Clears vault items from memory after the quick access window has been hidden for 5 minutes. Reopening after that reloads the items from the CLI."));
+
+    m_secretRetentionSpin = new QSpinBox(this);
+    m_secretRetentionSpin->setRange(0, 1440);
+    m_secretRetentionSpin->setSuffix(QCoreApplication::translate("SettingsDialog", " min"));
+    m_secretRetentionSpin->setSpecialValueText(QCoreApplication::translate("SettingsDialog", "Never"));
+    m_secretRetentionSpin->setValue(AppSettings::secretRetentionMinutes());
+    m_secretRetentionSpin->setToolTip(
+        QCoreApplication::translate("SettingsDialog", "Drops passwords, TOTP seeds and other secret fields from memory after the window has been hidden this long, and whenever Windows locks or sleeps. Item names stay, so search still opens instantly; copying then fetches the secret from the CLI."));
+    configureSpinBox(m_secretRetentionSpin, 124);
 
     m_startOnLoginCheck = new QCheckBox(QCoreApplication::translate("SettingsDialog", "Start with Windows"), this);
     m_startOnLoginCheck->setChecked(AppSettings::startOnLoginEnabled());
@@ -456,6 +467,7 @@ SettingsDialog::SettingsDialog(QWidget* parent)
     securityForm->addRow(m_credentialSessionStorageCheck);
     securityForm->addRow(m_verifySessionBeforeCopyCheck);
     securityForm->addRow(m_clearHiddenVaultCacheCheck);
+    securityForm->addRow(QCoreApplication::translate("SettingsDialog", "Forget secrets when hidden"), m_secretRetentionSpin);
     securityForm->addRow(m_startOnLoginCheck);
     securityForm->addRow(m_autoCheckUpdatesCheck);
 
@@ -771,6 +783,7 @@ void SettingsDialog::saveAndAccept()
     AppSettings::setCredentialSessionStorageEnabled(m_credentialSessionStorageCheck->isChecked());
     AppSettings::setVerifySessionBeforeCopyEnabled(m_verifySessionBeforeCopyCheck->isChecked());
     AppSettings::setClearHiddenVaultCacheEnabled(m_clearHiddenVaultCacheCheck->isChecked());
+    AppSettings::setSecretRetentionMinutes(m_secretRetentionSpin->value());
     AppSettings::setAutoCheckUpdatesEnabled(m_autoCheckUpdatesCheck->isChecked());
     AppSettings::setBwProgramOverride(m_bwPathEdit->text());
     AppSettings::setProtonPassProgramOverride(m_protonPassPathEdit->text());

@@ -16,9 +16,12 @@ public:
     using VerificationCallback = std::function<void(Verification, const QString&)>;
 
     struct Timing {
+        // Background status check interval while the quick window is visible.
         int statusMs = 15000;
         int recoveryMs = 30000;
         int hiddenRetentionMs = 300000;
+        // Hidden time before cached secret fields are wiped; -1 uses the settings value.
+        int secretRetentionMs = -1;
     };
 
     explicit VaultSession(PasswordManager::ProviderFactory factory = {});
@@ -34,9 +37,10 @@ public:
     void startExternalLogin();
     void lock(LifecycleCompletion done);
     void logout(const QString& providerId, LifecycleCompletion done);
-    bool lockAndWait(QString* error);
-    bool logoutAndWait(const QString& providerId, QString* error);
     void resetAll();
+    // Wipes secret fields from the cached items (see VaultItem::scrubSecrets) and keeps later
+    // background reloads scrubbed until the quick window is shown again.
+    void scrubSecrets();
     bool reloadSettings();
     void resume();
     void setVisible(bool visible);
@@ -80,7 +84,8 @@ private:
     };
 
     void load(Presentation presentation, bool sync, bool notifySync = false);
-    void endSession(bool lock, const QString& providerId, LifecycleCompletion done, bool wait = false);
+    void runPendingSync();
+    void endSession(bool lock, const QString& providerId, LifecycleCompletion done);
     void authenticate(VaultActivity activity, std::function<QString(PasswordManager&)> operation);
     void invalidate(Verification reason = Verification::Failed);
     void publishStatus(const Result& result, Presentation presentation);
@@ -97,6 +102,8 @@ private:
     QTimer m_statusTimer;
     QTimer m_recovery;
     QTimer m_retention;
+    QTimer m_secretRetention;
+    Timing m_timing;
     QVector<VaultItem> m_items;
     VaultStatusInfo m_identity;
     quint64 m_generation = 0;
@@ -110,6 +117,11 @@ private:
     bool m_clearHiddenVaultCache = false;
     bool m_lockedIntentionally = false;
     bool m_syncAfterAuth = false;
+    bool m_secretsScrubbed = false;
+    // A sync requested while another load was running; it runs once that load settles.
+    bool m_pendingSync = false;
+    bool m_pendingSyncNotify = false;
+    Presentation m_pendingSyncPresentation = Presentation::Silent;
     Presentation m_presentation = Presentation::Silent;
     bool m_verifying = false;
     QVector<VerificationCallback> m_pendingActions;

@@ -44,6 +44,11 @@ public:
     // Hold across multiple commands when a client changes session state.
     QMutexLocker<QRecursiveMutex> lock() const;
 
+    // Kills the running command and refuses new ones for the rest of the process.
+    // Called once when the app quits so shutdown does not wait for a CLI timeout.
+    static void abortAll();
+    static bool aborted();
+
 private:
     mutable QRecursiveMutex m_mutex;
 };

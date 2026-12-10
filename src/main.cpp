@@ -193,24 +193,26 @@ int main(int argc, char* argv[])
     QObject::connect(lockAction, &QAction::triggered, &window, [&window, &trayIcon, &dialogParent] {
         const bool locks = window.supportsVaultLock();
         const QString provider = window.passwordManagerName();
-        QString errorMessage;
-        if (!window.lockVault(&errorMessage)) {
-            QMessageBox::warning(
-                dialogParent(),
-                provider,
-                errorMessage.isEmpty()
-                    ? (locks ? QCoreApplication::translate("Main", "Could not lock the %1 vault.")
-                             : QCoreApplication::translate("Main", "Could not sign out of the %1 session."))
-                          .arg(provider)
-                    : errorMessage);
-            return;
-        }
+        // The CLI call runs in the background so the tray menu and hotkey stay responsive.
+        window.lockVault([locks, provider, &trayIcon, &dialogParent](bool success, const QString& errorMessage) {
+            if (!success) {
+                QMessageBox::warning(
+                    dialogParent(),
+                    provider,
+                    errorMessage.isEmpty()
+                        ? (locks ? QCoreApplication::translate("Main", "Could not lock the %1 vault.")
+                                 : QCoreApplication::translate("Main", "Could not sign out of the %1 session."))
+                              .arg(provider)
+                        : errorMessage);
+                return;
+            }
 
-        trayIcon.showMessage(
-            QStringLiteral("peekpass"),
-            (locks ? QCoreApplication::translate("Main", "%1 vault locked.")
-                   : QCoreApplication::translate("Main", "%1 session signed out."))
-                .arg(provider));
+            trayIcon.showMessage(
+                QStringLiteral("peekpass"),
+                (locks ? QCoreApplication::translate("Main", "%1 vault locked.")
+                       : QCoreApplication::translate("Main", "%1 session signed out."))
+                    .arg(provider));
+        });
     });
 
     QObject::connect(checkUpdateAction, &QAction::triggered, &window, [&window, &trayIcon] {

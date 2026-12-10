@@ -1,6 +1,11 @@
 #include "AppSettings.h"
 #include "CliRunner.h"
 
+#include <QElapsedTimer>
+
+#include <chrono>
+#include <thread>
+
 #include <QCoreApplication>
 #include <QDir>
 #include <QJsonDocument>
@@ -98,5 +103,24 @@ int main(int argc, char* argv[])
     const auto missing = runner.run(request);
     check(!missing.started && missing.errorMessage.contains("Could not start")
             && !missing.errorMessage.contains("fixture-code"), "Start failure exposed a secret or was misreported");
+
+    // Shutdown aborts a slow command instead of waiting for its timeout. Runs last: the
+    // abort lasts for the rest of the process.
+    request.program = app.arguments().at(1);
+    request.arguments = {"probe-timeout"};
+    request.secretArgumentIndexes.clear();
+    request.timeoutMs = 10000;
+    QElapsedTimer abortTimer;
+    abortTimer.start();
+    std::thread aborter([] {
+        std::this_thread::sleep_for(std::chrono::milliseconds(200));
+        CliRunner::abortAll();
+    });
+    const auto aborted = runner.run(request);
+    aborter.join();
+    check(aborted.started && !aborted.ok() && abortTimer.elapsed() < 3000, "Abort did not stop a running command");
+    check(CliRunner::aborted(), "Abort flag was not set");
+    const auto afterAbort = runner.run(request);
+    check(!afterAbort.started && !afterAbort.ok(), "Command started after abort");
     return failures != 0;
 }

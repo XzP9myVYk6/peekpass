@@ -111,13 +111,32 @@ int main(int argc, char** argv)
     spinUntil([&] { return settled == 5; }, "Missing field did not settle.");
     check(last == Outcome::Failed && clipboard->text() == QStringLiteral("111222"), "Missing field claimed success or wrote to clipboard.");
 
+    // After secrets are scrubbed from the cache, copying fetches them from the provider again.
+    AppSettings::setVerifySessionBeforeCopyEnabled(false);
+    session.scrubSecrets();
+    check(session.item(id) && session.item(id)->password.isEmpty(), "Scrub left the cached password.");
+    actions.execute(password, complete);
+    spinUntil([&] { return settled == 6; }, "Scrubbed password copy did not settle.");
+    check(last == Outcome::Succeeded && clipboard->text() == QStringLiteral("fake-password"),
+        "Scrubbed password was not fetched from the provider.");
+    {
+        QMutexLocker lock(&state->mutex);
+        state->totpCodes.insert(id, QStringLiteral("333444"));
+    }
+    actions.execute({id, Field::Totp, {}, true, true}, complete);
+    spinUntil([&] { return settled == 7; }, "Scrubbed TOTP copy did not settle.");
+    check(last == Outcome::Succeeded && clipboard->text() == QStringLiteral("333444"),
+        "Scrubbed TOTP was not fetched from the provider.");
+    check(session.item(id)->password.isEmpty(), "Fetching a secret restored it into the cache.");
+    AppSettings::setVerifySessionBeforeCopyEnabled(true);
+
     {
         QMutexLocker lock(&state->mutex);
         state->status = VaultStatus::Locked;
     }
     actions.execute(password, complete);
-    check(settled == 5, "Locked action settled synchronously in strict mode.");
-    spinUntil([&] { return settled == 6; }, "Locked action did not settle.");
+    check(settled == 7, "Locked action settled synchronously in strict mode.");
+    spinUntil([&] { return settled == 8; }, "Locked action did not settle.");
     check(last == Outcome::RequiresAuth && !session.ready() && clipboard->text().isEmpty(),
         "External lock allowed copy or retained the owned clipboard.");
     return 0;

@@ -50,6 +50,8 @@ int main(int argc, char** argv)
     proton->status = VaultStatus::Unlocked;
     proton->listError = QStringLiteral("temporary list failure");
     item.id = QStringLiteral("bw-item");
+    item.password = QStringLiteral("bw-password");
+    item.totp = QStringLiteral("JBSWY3DPEHPK3PXP");
     bitwarden->items.append(item);
     bitwarden->status = VaultStatus::Unlocked;
 
@@ -96,22 +98,43 @@ int main(int argc, char** argv)
     check(session.ready() && foreground == 0, "Reopen promoted a silent sync.");
     check(until([&] { return syncs == 1; }), "Silent sync failed.");
 
-    // Ready cache experiencing a background list failure clears stale items and auto-recovers.
+    // A background sync or list failure on a ready cache (offline, server error) keeps
+    // serving the cached items and reports the error instead of wiping them.
     const int invalidationsBeforeRefreshFail = invalidations;
+    int errors = 0;
+    QObject::connect(&session, &VaultSession::errorOccurred, [&] { ++errors; });
     {
         QMutexLocker lock(&proton->mutex);
         proton->listError = QStringLiteral("transient refresh list failure");
     }
     session.setVisible(false);
     session.sync(true);
-    check(until([&] { return invalidations > invalidationsBeforeRefreshFail && !session.ready() && session.items().isEmpty(); }),
-        "Background list failure on a ready cache did not clear stale items.");
+    check(until([&] { return errors == 1 && !session.working(); }), "Background sync failure was not reported.");
+    check(invalidations == invalidationsBeforeRefreshFail && session.ready() && !session.items().isEmpty(),
+        "Background list failure dropped the cached items.");
     {
         QMutexLocker lock(&proton->mutex);
         proton->listError.clear();
+        proton->syncError = QStringLiteral("transient sync failure");
     }
-    check(until([&] { return session.ready() && !session.items().isEmpty(); }),
-        "Background list failure did not auto-recover cached items.");
+    session.sync(true);
+    check(until([&] { return errors == 2 && !session.working(); }), "Background bw sync failure was not reported.");
+    check(invalidations == invalidationsBeforeRefreshFail && session.ready(), "Sync failure dropped the cache.");
+
+    // An unreadable status (CLI timeout) is not a lock: keep the cache.
+    {
+        QMutexLocker lock(&proton->mutex);
+        proton->syncError.clear();
+        proton->status = VaultStatus::Unknown;
+    }
+    session.refresh(VaultSession::Presentation::Silent);
+    check(until([&] { return !session.working(); }), "Unknown status refresh did not settle.");
+    check(invalidations == invalidationsBeforeRefreshFail && session.ready() && !session.items().isEmpty(),
+        "Unknown status dropped the cached items.");
+    {
+        QMutexLocker lock(&proton->mutex);
+        proton->status = VaultStatus::Unlocked;
+    }
     session.setVisible(true);
     {
         QMutexLocker lock(&proton->mutex);
@@ -165,6 +188,54 @@ int main(int argc, char** argv)
     session.setVisible(true);
     session.prepareOnShow();
     check(until([&] { return session.ready(); }), "Expired snapshot did not reload.");
+
+    // A sync requested while another load runs is queued, not dropped.
+    {
+        int syncCallsBefore = 0;
+        {
+            QMutexLocker lock(&bitwarden->mutex);
+            syncCallsBefore = bitwarden->syncCount;
+        }
+        const int syncsBefore = syncs;
+        {
+            QMutexLocker lock(&bitwarden->mutex);
+            session.refresh(VaultSession::Presentation::Silent);
+            check(session.working(), "Refresh did not start a load.");
+            session.sync(true);
+        }
+        check(until([&] { return syncs == syncsBefore + 1 && !session.working(); }),
+            "Sync requested during a load was dropped.");
+        QMutexLocker lock(&bitwarden->mutex);
+        check(bitwarden->syncCount == syncCallsBefore + 1, "Queued sync did not reach the provider once.");
+    }
+
+    // Forgetting secrets keeps the item list but drops passwords and TOTP seeds.
+    {
+        AppSettings::setClearHiddenVaultCacheEnabled(false);
+        session.reloadSettings();
+        check(session.items().size() == 1 && session.items().first().password == QStringLiteral("bw-password"),
+            "Fixture item lost its password before scrubbing.");
+        session.scrubSecrets();
+        const VaultItem& scrubbed = session.items().first();
+        check(session.ready() && scrubbed.name == item.name && scrubbed.id == QStringLiteral("bw-item"),
+            "Scrubbing secrets dropped the item.");
+        check(scrubbed.password.isEmpty() && scrubbed.totp.isEmpty() && scrubbed.secretsScrubbed,
+            "Scrubbing left secrets in memory.");
+        check(scrubbed.hasPassword() && scrubbed.hasTotp(), "Scrubbed item forgot which secrets it had.");
+
+        // Items loaded while hidden after a scrub stay scrubbed; showing the window lifts that.
+        session.setVisible(false);
+        session.scrubSecrets();
+        session.sync(true);
+        check(until([&] { return !session.working(); }), "Hidden sync after scrubbing did not settle.");
+        check(session.items().first().password.isEmpty(), "Hidden reload restored secrets after scrubbing.");
+        session.setVisible(true);
+        session.sync(true);
+        check(until([&] { return !session.working(); }), "Visible sync did not settle.");
+        check(session.items().first().password == QStringLiteral("bw-password") && !session.items().first().secretsScrubbed,
+            "Visible reload did not restore secrets.");
+    }
+
     const int beforeLock = invalidations;
     bool locked = false;
     session.lock([&](bool success, const QString&) { locked = success; });
@@ -189,6 +260,26 @@ int main(int argc, char** argv)
     {
         QMutexLocker lock(&bitwarden->mutex);
         check(bitwarden->lockCount == 1 && bitwarden->logoutCount >= 2, "Lifecycle did not reach the active provider.");
+    }
+
+    // The hidden-secret timer scrubs on its own and never runs while visible.
+    {
+        const auto state = std::make_shared<FakeVaultState>();
+        VaultItem secretItem;
+        secretItem.id = QStringLiteral("timer-item");
+        secretItem.password = QStringLiteral("timer-password");
+        state->items.append(secretItem);
+        state->status = VaultStatus::Unlocked;
+        VaultSession::Timing timing;
+        timing.secretRetentionMs = 200;
+        VaultSession timed([&](const QString& id) { return std::make_unique<FakeVaultProvider>(id, state); }, timing);
+        timed.preload();
+        check(until([&] { return timed.ready(); }), "Timed session did not load.");
+        timed.setVisible(true);
+        check(!until([&] { return timed.items().first().secretsScrubbed; }, 400), "Secrets were scrubbed while visible.");
+        timed.setVisible(false);
+        check(until([&] { return timed.items().first().secretsScrubbed; }), "Hidden secrets were not scrubbed.");
+        check(timed.ready() && timed.items().first().password.isEmpty(), "Secret timer dropped the cache.");
     }
     return EXIT_SUCCESS;
 }

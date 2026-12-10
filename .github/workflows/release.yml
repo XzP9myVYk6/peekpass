@@ -15,8 +15,10 @@ on:
     tags:
       - "v*"
 
+# The build job only reads the repository. Only the publish job, which runs no
+# project code, gets write access to create the release.
 permissions:
-  contents: write
+  contents: read
 
 env:
   APP_NAME: peekpass
@@ -30,20 +32,22 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ github.event.inputs.release_tag || github.ref }}
+          persist-credentials: false
 
       - name: Checkout packaging tools for an existing tag
         if: github.event.inputs.release_tag != ''
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ github.workflow_sha }}
           path: .release-tools
           sparse-checkout: packaging/windows
+          persist-credentials: false
 
       - name: Install Qt
-        uses: jurplel/install-qt-action@v4
+        uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4.5.0
         with:
           version: ${{ env.QT_VERSION }}
           host: windows
@@ -214,7 +218,7 @@ jobs:
           "CHECKSUMS_PATH=$checksumsPath" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
 
       - name: Upload artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: ${{ env.APP_NAME }}-win64
           path: |
@@ -223,13 +227,69 @@ jobs:
             ${{ env.CHECKSUMS_PATH }}
           if-no-files-found: error
 
+  publish:
+    name: Sign and publish release
+    needs: windows
+    if: startsWith(github.ref, 'refs/tags/') || github.event.inputs.release_tag != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      # Only the file holding the embedded update public key; no project code runs here.
+      - name: Checkout update public key
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: .release-tools
+          sparse-checkout: src/UpdateSignature.h
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - name: Download build
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: ${{ env.APP_NAME }}-win64
+          path: dist
+
+      - name: Sign checksums
+        env:
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -z "${UPDATE_SIGNING_KEY}" ]; then
+            echo "::error title=Missing signing key::Set the UPDATE_SIGNING_KEY repository secret (ECDSA P-256 private key PEM)."
+            exit 1
+          fi
+          test -f dist/SHA256SUMS.txt
+
+          umask 077
+          key="$RUNNER_TEMP/update-signing-key.pem"
+          trap 'rm -f "$key"' EXIT
+          printf '%s\n' "$UPDATE_SIGNING_KEY" > "$key"
+
+          # Refuse to sign with a key the shipped app would not accept.
+          expected=$(sed -n 's/^ *"\([0-9a-f]\{64\}\)"[ ;]*$/\1/p' .release-tools/src/UpdateSignature.h | tr -d '\n')
+          actual=$(openssl ec -in "$key" -pubout -outform DER 2>/dev/null | tail -c 64 | od -An -v -tx1 | tr -d ' \n')
+          if [ "${#expected}" -ne 128 ] || [ "$expected" != "$actual" ]; then
+            echo "::error title=Signing key mismatch::UPDATE_SIGNING_KEY does not match the public key in src/UpdateSignature.h."
+            exit 1
+          fi
+
+          openssl dgst -sha256 -sign "$key" -out "$RUNNER_TEMP/SHA256SUMS.txt.der" dist/SHA256SUMS.txt
+          openssl ec -in "$key" -pubout -out "$RUNNER_TEMP/update-signing-public.pem" 2>/dev/null
+          openssl dgst -sha256 -verify "$RUNNER_TEMP/update-signing-public.pem" \
+            -signature "$RUNNER_TEMP/SHA256SUMS.txt.der" dist/SHA256SUMS.txt
+          base64 -w0 "$RUNNER_TEMP/SHA256SUMS.txt.der" > dist/SHA256SUMS.txt.sig
+
       - name: Publish GitHub Release
-        if: startsWith(github.ref, 'refs/tags/') || github.event.inputs.release_tag != ''
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
         with:
           tag_name: ${{ github.event.inputs.release_tag || github.ref_name }}
           files: |
-            ${{ env.PACKAGE_PATH }}
-            ${{ env.INSTALLER_PATH }}
-            ${{ env.CHECKSUMS_PATH }}
+            dist/*.zip
+            dist/*-setup.exe
+            dist/SHA256SUMS.txt
+            dist/SHA256SUMS.txt.sig
+          fail_on_unmatched_files: true
           generate_release_notes: true

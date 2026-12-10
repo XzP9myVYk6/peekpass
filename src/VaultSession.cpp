@@ -3,7 +3,7 @@
 #include "AppSettings.h"
 
 #include <QFutureWatcher>
-#include <QSemaphore>
+#include <QScopeGuard>
 #include <QtConcurrent/QtConcurrentRun>
 
 #include <type_traits>
@@ -33,8 +33,11 @@ VaultSession::VaultSession(PasswordManager::ProviderFactory factory)
 
 VaultSession::VaultSession(PasswordManager::ProviderFactory factory, Timing timing)
     : m_factory(std::move(factory))
+    , m_timing(timing)
 {
     m_pool.setMaxThreadCount(1);
+    m_secretRetention.setSingleShot(true);
+    connect(&m_secretRetention, &QTimer::timeout, this, [this] { scrubSecrets(); });
     reloadSettings();
     m_recovery.setSingleShot(true);
     m_recovery.setInterval(timing.recoveryMs);
@@ -46,11 +49,13 @@ VaultSession::VaultSession(PasswordManager::ProviderFactory factory, Timing timi
     m_retention.setInterval(timing.hiddenRetentionMs);
     connect(&m_retention, &QTimer::timeout, this, [this] { invalidate(); });
     connect(&m_autoSync, &QTimer::timeout, this, [this] { load(Presentation::Silent, true); });
+    // Polls only while the quick window is visible; hidden, the cache is checked by auto-sync
+    // and by the refresh that follows every copy.
+    m_statusTimer.setInterval(timing.statusMs);
     connect(&m_statusTimer, &QTimer::timeout, this, [this] {
         if (m_ready && !m_working && !m_verifying)
             refresh(Presentation::Silent);
     });
-    m_statusTimer.start(timing.statusMs);
 }
 
 VaultSession::~VaultSession()
@@ -65,6 +70,7 @@ void VaultSession::invalidate(Verification reason)
     m_ready = false;
     m_autoSync.stop();
     m_retention.stop();
+    m_secretRetention.stop();
     for (auto& item : m_items)
         item.scrub();
     m_items.clear();
@@ -89,6 +95,10 @@ bool VaultSession::reloadSettings()
     if (m_resetting)
         return false;
     m_clearHiddenVaultCache = AppSettings::clearHiddenVaultCacheEnabled();
+    m_secretRetention.setInterval(m_timing.secretRetentionMs >= 0
+            ? m_timing.secretRetentionMs
+            : AppSettings::secretRetentionMinutes() * 60000);
+    m_secretRetention.stop();
     const QString id = PasswordManager::configuredProviderId();
     const bool changed = !m_manager || m_manager->providerId() != id;
     if (changed) {
@@ -99,6 +109,8 @@ bool VaultSession::reloadSettings()
             m_lockedIntentionally = false;
             m_endingSession = false;
             m_syncAfterAuth = false;
+            m_pendingSync = false;
+            m_secretsScrubbed = false;
         }
         m_manager = m_factory
             ? std::make_shared<PasswordManager>(m_factory(id), m_factory)
@@ -119,6 +131,13 @@ void VaultSession::setVisible(bool visible)
     if (m_visible == visible)
         return;
     m_visible = visible;
+    if (visible) {
+        // The user is back: later reloads may hold secrets again.
+        m_secretsScrubbed = false;
+        m_statusTimer.start();
+    } else {
+        m_statusTimer.stop();
+    }
     updateRetentionTimer();
 }
 
@@ -128,6 +147,19 @@ void VaultSession::updateRetentionTimer()
         m_retention.stop();
     else if (!m_retention.isActive())
         m_retention.start();
+
+    if (m_visible || !m_ready || m_secretsScrubbed || m_secretRetention.interval() <= 0)
+        m_secretRetention.stop();
+    else if (!m_secretRetention.isActive())
+        m_secretRetention.start();
+}
+
+void VaultSession::scrubSecrets()
+{
+    m_secretsScrubbed = true;
+    m_secretRetention.stop();
+    for (auto& item : m_items)
+        item.scrubSecrets();
 }
 
 void VaultSession::prepareOnShow()
@@ -205,6 +237,13 @@ void VaultSession::load(Presentation presentation, bool sync, bool notifySync)
     if (m_resetting || m_lockedIntentionally || m_endingSession)
         return;
     if (m_working) {
+        if (sync && !m_authenticating) {
+            // Run the sync once the current load settles instead of dropping it.
+            m_pendingSync = true;
+            m_pendingSyncNotify = m_pendingSyncNotify || notifySync;
+            if (presentation == Presentation::Interactive)
+                m_pendingSyncPresentation = Presentation::Interactive;
+        }
         if (!m_ready && !m_authenticating && presentation == Presentation::Interactive) {
             if (m_presentation == presentation)
                 return;
@@ -247,8 +286,28 @@ void VaultSession::load(Presentation presentation, bool sync, bool notifySync)
         const auto presentation = m_presentation;
         m_working = false;
         m_syncing = false;
+        const auto drainPendingSync = qScopeGuard([this] {
+            if (m_pendingSync)
+                QTimer::singleShot(0, this, [this] { runPendingSync(); });
+        });
         if (presentation == Presentation::Interactive)
             emit busyChanged(false, {});
+        const auto reportTransientFailure = [&](const QString& error) {
+            if (presentation == Presentation::Interactive || notifySync) {
+                emit errorOccurred(error.isEmpty() ? m_manager->activityText(VaultActivity::StatusUnavailable) : error,
+                    presentation != Presentation::Interactive);
+            }
+        };
+        const bool authChanged = result.status.status == VaultStatus::Locked
+            || result.status.status == VaultStatus::Unauthenticated;
+        if (m_ready && result.available && result.status.status != VaultStatus::Unlocked && !authChanged) {
+            // A failed check (timeout, unreadable status) says nothing about the vault: keep the
+            // cache and let the next poll or sync try again.
+            for (auto& item : result.items)
+                item.scrub();
+            reportTransientFailure(result.error);
+            return;
+        }
         if (result.status.status != VaultStatus::Unlocked || !result.available) {
             invalidate(result.status.status == VaultStatus::Unknown && result.available
                 ? Verification::Failed : Verification::RequiresAuth);
@@ -260,6 +319,12 @@ void VaultSession::load(Presentation presentation, bool sync, bool notifySync)
         if (!result.error.isEmpty()) {
             for (auto& item : result.items)
                 item.scrub();
+            if (m_ready) {
+                // Sync or list failed (offline, server error) while the vault stays unlocked:
+                // keep serving the cached items.
+                reportTransientFailure(result.error);
+                return;
+            }
             invalidate();
             if (presentation != Presentation::Interactive)
                 m_recovery.start();
@@ -283,6 +348,10 @@ void VaultSession::load(Presentation presentation, bool sync, bool notifySync)
             for (auto& item : m_items)
                 item.scrub();
             m_items = std::move(result.items);
+            if (m_secretsScrubbed) {
+                for (auto& item : m_items)
+                    item.scrubSecrets();
+            }
             m_ready = true;
             updateRetentionTimer();
             restartAutoSync();
@@ -296,6 +365,23 @@ void VaultSession::load(Presentation presentation, bool sync, bool notifySync)
             load(presentation, true, true);
         }
     });
+}
+
+void VaultSession::runPendingSync()
+{
+    if (!m_pendingSync || m_working || m_resetting || m_endingSession || m_lockedIntentionally)
+        return;
+    const auto presentation = m_pendingSyncPresentation;
+    const bool notify = m_pendingSyncNotify;
+    m_pendingSync = false;
+    m_pendingSyncNotify = false;
+    m_pendingSyncPresentation = Presentation::Silent;
+    if (!m_ready) {
+        // The vault needs authentication first; sync right after it succeeds.
+        m_syncAfterAuth = m_syncAfterAuth || notify;
+        return;
+    }
+    load(presentation, true, notify);
 }
 
 void VaultSession::verifyBeforeAction(bool strict, VerificationCallback callback)
@@ -329,14 +415,16 @@ void VaultSession::verifyBeforeAction(bool strict, VerificationCallback callback
         auto callbacks = std::move(m_pendingActions);
         m_pendingActions.clear();
         auto outcome = Verification::Verified;
-        if (result.status.status != VaultStatus::Unlocked) {
-            outcome = result.status.status == VaultStatus::Unknown ? Verification::Failed : Verification::RequiresAuth;
+        if (result.status.status == VaultStatus::Unknown) {
+            // The check itself failed; refuse this action but keep the cache.
+            outcome = Verification::Failed;
+        } else if (result.status.status != VaultStatus::Unlocked) {
+            outcome = Verification::RequiresAuth;
             invalidate();
             m_identity = result.status;
             publishStatus(result, Presentation::Interactive);
         } else if (!result.error.isEmpty()) {
             outcome = Verification::Failed;
-            invalidate();
         } else if (m_ready && (m_identity.userEmail != result.status.userEmail
                        || m_identity.serverUrl != result.status.serverUrl)) {
             outcome = Verification::Failed;
@@ -425,13 +513,13 @@ void VaultSession::startExternalLogin()
     });
 }
 
-void VaultSession::endSession(bool lock, const QString& providerId, LifecycleCompletion done, bool wait)
+void VaultSession::endSession(bool lock, const QString& providerId, LifecycleCompletion done)
 {
     if (m_resetting || m_endingSession) {
-        if (wait)
-            done(false, {});
-        else
-            QTimer::singleShot(0, this, [done = std::move(done)] { done(false, {}); });
+        QTimer::singleShot(0, this, [done = std::move(done)] {
+            if (done)
+                done(false, {});
+        });
         return;
     }
     const bool active = providerId.isEmpty() || providerId == m_manager->providerId();
@@ -439,6 +527,7 @@ void VaultSession::endSession(bool lock, const QString& providerId, LifecycleCom
         m_endingSession = true;
         m_lockedIntentionally = true;
         m_syncAfterAuth = false;
+        m_pendingSync = false;
         m_recovery.stop();
         invalidate(Verification::RequiresAuth);
         m_identity = {};
@@ -459,27 +548,10 @@ void VaultSession::endSession(bool lock, const QString& providerId, LifecycleCom
             m_endingSession = false;
         if (current && active && !lock && result.success)
             emit authRequired(VaultAuthStage::Login, Presentation::Startup, {});
-        done(current && result.success, result.error);
+        if (done)
+            done(current && result.success, result.error);
     };
-    if (!wait) {
-        run(std::move(work), std::move(finish));
-        return;
-    }
-
-    // Existing tray callers require a synchronous result. Wait without allowing
-    // QFuture to execute queued provider work on the calling thread.
-    struct WaitResult {
-        QSemaphore finished;
-        LifecycleResult result;
-    };
-    const auto operation = std::make_shared<WaitResult>();
-    const auto manager = m_manager;
-    m_pool.start([operation, manager, work = std::move(work)] {
-        operation->result = work(*manager);
-        operation->finished.release();
-    });
-    operation->finished.acquire();
-    finish(true, operation->result);
+    run(std::move(work), std::move(finish));
 }
 
 void VaultSession::lock(LifecycleCompletion done)
@@ -490,28 +562,6 @@ void VaultSession::lock(LifecycleCompletion done)
 void VaultSession::logout(const QString& providerId, LifecycleCompletion done)
 {
     endSession(false, providerId, std::move(done));
-}
-
-bool VaultSession::lockAndWait(QString* error)
-{
-    bool ok = false;
-    endSession(true, {}, [error, &ok](bool success, const QString& message) {
-        ok = success;
-        if (error)
-            *error = message;
-    }, true);
-    return ok;
-}
-
-bool VaultSession::logoutAndWait(const QString& providerId, QString* error)
-{
-    bool ok = false;
-    endSession(false, providerId, [error, &ok](bool success, const QString& message) {
-        ok = success;
-        if (error)
-            *error = message;
-    }, true);
-    return ok;
 }
 
 void VaultSession::resetAll()

@@ -69,6 +69,7 @@ private:
     QLabel* m_shortcutsLabel = nullptr;
     QSpinBox* m_reopenRetentionSpin = nullptr;
     QSpinBox* m_autoSyncIntervalSpin = nullptr;
+    QSpinBox* m_secretRetentionSpin = nullptr;
     QCheckBox* m_closeOnFocusLossCheck = nullptr;
     QCheckBox* m_notifyOnCopyCheck = nullptr;
     QCheckBox* m_credentialSessionStorageCheck = nullptr;

@@ -52,6 +52,8 @@ add_library(peekpass_core STATIC
     src/TotpGenerator.h
     src/UpdateChecker.cpp
     src/UpdateChecker.h
+    src/UpdateSignature.cpp
+    src/UpdateSignature.h
     src/VaultProvider.h
     src/VaultTypes.h
     src/WinHotkey.cpp
@@ -129,7 +131,7 @@ endif()
 
 if(WIN32)
     target_compile_definitions(peekpass_core PUBLIC WIN32_LEAN_AND_MEAN NOMINMAX)
-    target_link_libraries(peekpass_core PUBLIC advapi32)
+    target_link_libraries(peekpass_core PUBLIC advapi32 bcrypt wtsapi32)
 endif()
 
 if(MSVC)
@@ -240,6 +242,12 @@ if(BUILD_TESTING)
 
     add_test(NAME desktop_lifecycle COMMAND peekpass_desktop_lifecycle_tests)
     set_tests_properties(desktop_lifecycle PROPERTIES TIMEOUT 30 ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
+    if(NOT WIN32)
+        # Fake CLIs print Qt locale warnings under LANG=C, which breaks stderr assertions.
+        set_property(TEST i18n proton_pass_client quick_window cli_runner bw_client vault_item_detail vault_provider_contract release_updater vault_session item_action desktop_lifecycle APPEND PROPERTY
+            ENVIRONMENT "LC_ALL=C.UTF-8")
+    endif()
 
     if(WIN32)
         cmake_path(GET CMAKE_CXX_COMPILER PARENT_PATH PEEKPASS_COMPILER_DIR)

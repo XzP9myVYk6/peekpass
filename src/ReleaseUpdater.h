@@ -5,7 +5,8 @@
 //   check  -> parse release JSON, compare versions, apply skipped-version and
 //             12-hour auto-check cadence policy
 //   install -> stream installer to "<name>.part" (trusted hosts/redirects only),
-//             download SHA256SUMS.txt, verify MZ header + exact size + SHA-256,
+//             download SHA256SUMS.txt and its .sig, verify the ECDSA signature
+//             (UpdateSignature), then MZ header + exact size + SHA-256,
 //             atomically rename to the final installer path, launch it through
 //             the injected InstallerLauncher and emit restartRequested().
 //
@@ -41,6 +42,7 @@ struct UpdateReleaseInfo
     QString installerName;
     qint64 installerSize = 0;
     QString checksumsUrl;
+    QString checksumsSignatureUrl;
     QString portableZipUrl;
     QString releaseNotes;
     bool updateAvailable = false;
@@ -86,6 +88,7 @@ public:
         ReleaseMetadata,
         Installer,
         Checksums,
+        Signature,
     };
 
     virtual ~ReleaseTransport() = default;
@@ -154,6 +157,7 @@ public:
         ChecksumEntryMissing,
         InvalidInstaller,     // not MZ, truncated, or size mismatch
         HashMismatch,
+        SignatureInvalid,     // checksum file not signed by the release key
         StagingFailed,
         LaunchFailed,
     };
@@ -209,6 +213,9 @@ public:
     void setCurrentVersion(const QString& version);
     QString currentVersion() const;
     void setClock(std::function<qint64()> nowEpochSeconds);
+    // Checks a .sig asset against the checksum file. Defaults to UpdateSignature.
+    using SignatureVerifier = std::function<bool(const QByteArray& message, const QByteArray& signatureFile)>;
+    void setSignatureVerifier(SignatureVerifier verifier);
 
     // --- Check commands ----------------------------------------------------
     bool isChecking() const;
@@ -246,6 +253,7 @@ private:
     void finishCheck(const QByteArray& payload, const ReleaseTransferResult& result);
     void onInstallerFinished(const ReleaseTransferResult& result);
     void onChecksumsFinished(const QByteArray& payload, const ReleaseTransferResult& result);
+    void onSignatureFinished(const QByteArray& signature, const ReleaseTransferResult& result);
     void verifyStageAndLaunch(const QString& expectedSha256);
     void releaseTransfer(QPointer<ReleaseTransfer>& transfer);
     void discardPartFile();
@@ -254,6 +262,7 @@ private:
     std::shared_ptr<ReleaseTransport> m_transport;
     std::shared_ptr<InstallerLauncher> m_launcher;
     std::function<qint64()> m_clock;
+    SignatureVerifier m_signatureVerifier;
     QString m_tempDirectory;
     QUrl m_releaseApiUrl;
     QString m_currentVersion;
@@ -266,6 +275,9 @@ private:
     QPointer<ReleaseTransfer> m_installerTransfer;
     QPointer<ReleaseTransfer> m_checksumTransfer;
     QByteArray m_checksumPayload;
+    QByteArray m_checksums;
+    QPointer<ReleaseTransfer> m_signatureTransfer;
+    QByteArray m_signaturePayload;
     std::unique_ptr<QFile> m_partFile;
     QString m_partFilePath;
     QString m_finalInstallerPath;

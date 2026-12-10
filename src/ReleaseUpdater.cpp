@@ -1,12 +1,15 @@
 #include "ReleaseUpdater.h"
 
 #include "AppSettings.h"
+#include "UpdateSignature.h"
+
 #include <QCoreApplication>
 #include <QCryptographicHash>
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QHash>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -24,6 +27,7 @@ const char* DefaultLatestReleaseApiUrl = "https://api.github.com/repos/XzP9myVYk
 const char* DefaultReleasesPageUrl = "https://github.com/XzP9myVYk6/peekpass/releases/latest";
 constexpr qint64 MaxMetadataBytes = 4 * 1024 * 1024;
 constexpr qint64 MaxChecksumsBytes = 1024 * 1024;
+constexpr qint64 MaxSignatureBytes = 4 * 1024;
 
 QString computeFileSha256Hex(const QString& filePath)
 {
@@ -143,6 +147,7 @@ ReleaseUpdater::ReleaseUpdater(
     : QObject(parent)
     , m_transport(std::move(transport))
     , m_launcher(std::move(launcher))
+    , m_signatureVerifier(&UpdateSignature::verifyReleaseSignature)
 {
 }
 
@@ -196,6 +201,11 @@ QString ReleaseUpdater::currentVersion() const
 void ReleaseUpdater::setClock(std::function<qint64()> nowEpochSeconds)
 {
     m_clock = std::move(nowEpochSeconds);
+}
+
+void ReleaseUpdater::setSignatureVerifier(SignatureVerifier verifier)
+{
+    m_signatureVerifier = verifier ? std::move(verifier) : SignatureVerifier(&UpdateSignature::verifyReleaseSignature);
 }
 
 qint64 ReleaseUpdater::now() const
@@ -367,6 +377,8 @@ UpdateReleaseInfo ReleaseUpdater::parseLatestReleaseJson(
     info.releaseNotes = root.value(QStringLiteral("body")).toString().trimmed();
 
     bool foundCanonicalChecksums = false;
+    QString checksumsName;
+    QHash<QString, QString> signatureUrls;
     const QJsonArray assets = root.value(QStringLiteral("assets")).toArray();
     for (const QJsonValue& assetVal : assets) {
         const QJsonObject asset = assetVal.toObject();
@@ -387,17 +399,26 @@ UpdateReleaseInfo ReleaseUpdater::parseLatestReleaseJson(
         } else if (name.compare(QStringLiteral("SHA256SUMS.txt"), Qt::CaseInsensitive) == 0
                    && isTrustedDownloadUrl(QUrl(downloadUrl))) {
             info.checksumsUrl = downloadUrl;
+            checksumsName = name;
             foundCanonicalChecksums = true;
         } else if (!foundCanonicalChecksums
                    && name.endsWith(QStringLiteral(".sha256"), Qt::CaseInsensitive)
                    && isTrustedDownloadUrl(QUrl(downloadUrl))) {
-            if (info.checksumsUrl.isEmpty() || name.contains(QStringLiteral("setup"), Qt::CaseInsensitive))
+            if (info.checksumsUrl.isEmpty() || name.contains(QStringLiteral("setup"), Qt::CaseInsensitive)) {
                 info.checksumsUrl = downloadUrl;
+                checksumsName = name;
+            }
+        } else if (name.endsWith(QStringLiteral(".sig"), Qt::CaseInsensitive)
+                   && isTrustedDownloadUrl(QUrl(downloadUrl))) {
+            signatureUrls.insert(name.toLower(), downloadUrl);
         } else if (name.endsWith(QStringLiteral(".zip"), Qt::CaseInsensitive)
                    && isTrustedDownloadUrl(QUrl(downloadUrl))) {
             info.portableZipUrl = downloadUrl;
         }
     }
+
+    if (!checksumsName.isEmpty())
+        info.checksumsSignatureUrl = signatureUrls.value(checksumsName.toLower() + QStringLiteral(".sig"));
 
     const QVersionNumber currentVer = QVersionNumber::fromString(info.currentVersion);
     const QVersionNumber latestVer = QVersionNumber::fromString(info.latestVersion);
@@ -601,7 +622,10 @@ void ReleaseUpdater::fail(InstallError error, const QString& message)
 {
     releaseTransfer(m_installerTransfer);
     releaseTransfer(m_checksumTransfer);
+    releaseTransfer(m_signatureTransfer);
     m_checksumPayload.clear();
+    m_checksums.clear();
+    m_signaturePayload.clear();
     discardPartFile();
     m_lastError = error;
     setState(State::Failed);
@@ -642,7 +666,10 @@ void ReleaseUpdater::startInstall(const UpdateReleaseInfo& info)
 
     const QUrl installerUrl(info.installerUrl);
     const QUrl checksumUrl(info.checksumsUrl);
-    if (!isTrustedDownloadUrl(installerUrl) || !isTrustedDownloadUrl(checksumUrl)) {
+    const QUrl signatureUrl(info.checksumsSignatureUrl);
+    // An unsigned release falls back to the release page instead of installing.
+    if (!isTrustedDownloadUrl(installerUrl) || !isTrustedDownloadUrl(checksumUrl)
+        || !isTrustedDownloadUrl(signatureUrl)) {
         fail(InstallError::UntrustedSource,
             QCoreApplication::translate("UpdateChecker", "Download redirected to an untrusted host."));
         return;
@@ -769,7 +796,56 @@ void ReleaseUpdater::onChecksumsFinished(const QByteArray& payload, const Releas
         return;
     }
 
-    const QString expectedHash = parseSha256SumForFile(payload, QFileInfo(m_finalInstallerPath).fileName());
+    m_checksums = payload;
+    m_signaturePayload.clear();
+    ReleaseTransfer* transfer = m_transport->get(
+        QUrl(m_installInfo.checksumsSignatureUrl), ReleaseTransport::Purpose::Signature, this);
+    m_signatureTransfer = transfer;
+
+    const auto signatureUnavailable = [this](InstallError error) {
+        fail(error,
+            QCoreApplication::translate("UpdateChecker", "Could not download the release signature for verification."));
+    };
+    connect(transfer, &ReleaseTransfer::redirected, this, [signatureUnavailable](const QUrl& url) {
+        if (!isTrustedDownloadUrl(url))
+            signatureUnavailable(InstallError::UntrustedRedirect);
+    });
+    connect(transfer, &ReleaseTransfer::dataReceived, this, [this, signatureUnavailable](const QByteArray& chunk) {
+        if (m_signaturePayload.size() + chunk.size() > MaxSignatureBytes) {
+            signatureUnavailable(InstallError::SignatureInvalid);
+            return;
+        }
+        m_signaturePayload.append(chunk);
+    });
+    connect(transfer, &ReleaseTransfer::finished, this, [this](const ReleaseTransferResult& signatureResult) {
+        releaseTransfer(m_signatureTransfer);
+        const QByteArray signature = std::exchange(m_signaturePayload, {});
+        onSignatureFinished(signature, signatureResult);
+    });
+}
+
+void ReleaseUpdater::onSignatureFinished(const QByteArray& signature, const ReleaseTransferResult& result)
+{
+    if (result.canceled) {
+        cancelInstall();
+        return;
+    }
+
+    const bool trusted = isTrustedDownloadUrl(result.finalUrl);
+    if (!trusted || !result.networkOk || !isAcceptableHttpStatus(result.httpStatus)) {
+        fail(trusted ? InstallError::ChecksumDownloadFailed : InstallError::UntrustedRedirect,
+            QCoreApplication::translate("UpdateChecker", "Could not download the release signature for verification."));
+        return;
+    }
+
+    const QByteArray checksums = std::exchange(m_checksums, {});
+    if (!m_signatureVerifier || !m_signatureVerifier(checksums, signature)) {
+        fail(InstallError::SignatureInvalid,
+            QCoreApplication::translate("UpdateChecker", "The update is not signed by the peekpass release key."));
+        return;
+    }
+
+    const QString expectedHash = parseSha256SumForFile(checksums, QFileInfo(m_finalInstallerPath).fileName());
     if (expectedHash.isEmpty()) {
         fail(InstallError::ChecksumEntryMissing,
             QCoreApplication::translate("UpdateChecker", "Installer entry was not found in SHA256SUMS.txt."));
@@ -843,7 +919,10 @@ void ReleaseUpdater::cancelInstall()
     ++m_installGeneration;
     releaseTransfer(m_installerTransfer);
     releaseTransfer(m_checksumTransfer);
+    releaseTransfer(m_signatureTransfer);
     m_checksumPayload.clear();
+    m_checksums.clear();
+    m_signaturePayload.clear();
     discardPartFile();
     m_lastError = InstallError::None;
     setState(State::Canceled);
