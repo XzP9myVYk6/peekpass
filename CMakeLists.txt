@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(peekpass VERSION 0.3.15 LANGUAGES CXX)
+project(peekpass VERSION 0.3.16 LANGUAGES CXX)
 
 include(CTest)
 
