@@ -18,6 +18,7 @@ VaultProviderInfo bitwardenInfo()
     VaultProviderInfo info;
     info.id = BitwardenId;
     info.displayName = QStringLiteral("Bitwarden");
+    info.cliInstallUrl = QStringLiteral("https://bitwarden.com/help/cli/#download-and-install");
     info.usesPeekPassSessionStorage = true;
     info.logoutActionLabel = QCoreApplication::translate("SettingsDialog", "Log out of Bitwarden...");
     info.logoutActionToolTip = QCoreApplication::translate("SettingsDialog", "Run bw logout and remove the stored peekpass session.");
@@ -32,6 +33,7 @@ VaultProviderInfo protonPassInfo()
     VaultProviderInfo info;
     info.id = ProtonPassId;
     info.displayName = QStringLiteral("Proton Pass");
+    info.cliInstallUrl = QStringLiteral("https://protonpass.github.io/pass-cli/get-started/installation/");
     info.usesPeekPassSessionStorage = false;
     info.sessionStorageNote = QCoreApplication::translate("SettingsDialog", "Proton Pass CLI manages its own session.");
     info.logoutActionLabel = QCoreApplication::translate("SettingsDialog", "Log out of Proton Pass...");
@@ -165,6 +167,15 @@ bool PasswordManager::isConfiguredProvider() const
 
 VaultAuthDescriptor PasswordManager::authDescriptor(VaultAuthStage stage) const
 {
+    if (stage == VaultAuthStage::CliSetup) {
+        VaultAuthDescriptor descriptor;
+        descriptor.title = QCoreApplication::translate("QuickWindow", "Set up %1 CLI").arg(displayName());
+        descriptor.note = QCoreApplication::translate("QuickWindow", "PeekPass could not find or run the CLI. Install it or set its path, then check again.");
+        descriptor.submitLabel = QCoreApplication::translate("QuickWindow", "Check again");
+        descriptor.showsProviderSelector = true;
+        return descriptor;
+    }
+
     const QString id = providerId();
     if (id == ProtonPassId)
         return protonPassAuth(stage);

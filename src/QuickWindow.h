@@ -60,7 +60,8 @@ private:
     {
         None,
         Login,
-        Unlock
+        Unlock,
+        CliSetup
     };
 
 protected:
@@ -75,7 +76,7 @@ protected:
     bool nativeEvent(const QByteArray& eventType, void* message, qintptr* result) override;
 
 private:
-    void openSettings();
+    void openSettings(const QString& cliProviderId = {});
     void resetApplicationData();
     void applyStyle();
     void updateWindowMask();
@@ -94,8 +95,8 @@ private:
     int recentItemRank(const QString& itemId) const;
     void selectItemById(const QString& itemId);
     void moveSelection(int delta);
-    void showStartupAuthPanel(AuthMode mode);
-    void showAuthPanel(AuthMode mode);
+    void showStartupAuthPanel(AuthMode mode, const QString& message);
+    void showAuthPanel(AuthMode mode, const QString& message = {});
     void focusAuthPrimaryInput();
     VaultAuthDescriptor currentAuthDescriptor() const;
     void hideAuthPanel();
@@ -129,6 +130,8 @@ private:
     QLineEdit* m_search = nullptr;
     QAction* m_searchIconAction = nullptr;
     QPushButton* m_authBrowserLogin = nullptr;
+    QPushButton* m_cliInstall = nullptr;
+    QPushButton* m_cliPath = nullptr;
     QProgressBar* m_busyBar = nullptr;
     QListWidget* m_list = nullptr;
     QLabel* m_status = nullptr;
@@ -165,6 +168,7 @@ private:
     VaultSession m_session;
     ItemAction m_actions;
     AuthMode m_authMode = AuthMode::None;
+    QString m_authMessage;
     QStringList m_recentItemIds;
     bool m_settingsOpen = false;
     QElapsedTimer m_preservedSearchTimer;

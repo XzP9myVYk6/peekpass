@@ -754,6 +754,19 @@ QuickWindow::QuickWindow(QWidget* parent, PasswordManager::ProviderFactory facto
         m_session.startExternalLogin();
     });
 
+    m_cliInstall = new QPushButton(m_authPanel);
+    m_cliInstall->setObjectName("cliInstallButton");
+    connect(m_cliInstall, &QPushButton::clicked, this, [this] {
+        const QString url = PasswordManager::providerInfo(m_session.providerId()).cliInstallUrl;
+        QDesktopServices::openUrl(QUrl(url));
+    });
+
+    m_cliPath = new QPushButton(m_authPanel);
+    m_cliPath->setObjectName("cliPathButton");
+    connect(m_cliPath, &QPushButton::clicked, this, [this] {
+        openSettings(m_session.providerId());
+    });
+
     auto* authForm = new QGridLayout;
     authForm->setContentsMargins(0, 0, 0, 0);
     authForm->setHorizontalSpacing(10);
@@ -788,12 +801,18 @@ QuickWindow::QuickWindow(QWidget* parent, PasswordManager::ProviderFactory facto
     authButtons->addWidget(m_authBrowserLogin);
     authButtons->addWidget(m_authSubmit);
 
+    auto* cliButtons = new QHBoxLayout;
+    cliButtons->addWidget(m_cliInstall);
+    cliButtons->addWidget(m_cliPath);
+    cliButtons->addStretch(1);
+
     auto* authLayout = new QVBoxLayout(m_authPanel);
     authLayout->setContentsMargins(0, 0, 0, 0);
     authLayout->setSpacing(6);
     authLayout->addWidget(m_authTitle);
     authLayout->addWidget(m_authNote);
     authLayout->addLayout(authForm);
+    authLayout->addLayout(cliButtons);
     authLayout->addLayout(authButtons);
 
     m_footer = new QWidget(this);
@@ -987,7 +1006,7 @@ QuickWindow::QuickWindow(QWidget* parent, PasswordManager::ProviderFactory facto
     });
 
     connect(m_authPasswordManager, &QComboBox::currentIndexChanged, this, [this] {
-        if (m_authMode != AuthMode::Login || m_session.authenticating())
+        if ((m_authMode != AuthMode::Login && m_authMode != AuthMode::CliSetup) || m_session.authenticating())
             return;
 
         const QString type = m_authPasswordManager->currentData().toString();
@@ -1019,6 +1038,8 @@ QuickWindow::QuickWindow(QWidget* parent, PasswordManager::ProviderFactory facto
     connect(&m_session, &VaultSession::cacheInvalidated, this, &QuickWindow::clearVaultView);
     connect(&m_session, &VaultSession::busyChanged, this, [this](bool busy, const QString& message) {
         setAuthInputsEnabled(!m_session.authenticating());
+        if (m_authMode == AuthMode::CliSetup)
+            m_authSubmit->setEnabled(!busy);
         setBusy(busy, message);
         updateFooter();
     });
@@ -1040,15 +1061,12 @@ QuickWindow::QuickWindow(QWidget* parent, PasswordManager::ProviderFactory facto
     });
     connect(&m_session, &VaultSession::authRequired, this,
         [this](VaultAuthStage stage, VaultSession::Presentation presentation, const QString& message) {
-            const auto mode = stage == VaultAuthStage::Login ? AuthMode::Login : AuthMode::Unlock;
+            const auto mode = stage == VaultAuthStage::CliSetup ? AuthMode::CliSetup
+                : stage == VaultAuthStage::Unlock ? AuthMode::Unlock : AuthMode::Login;
             if (presentation == VaultSession::Presentation::Startup)
-                showStartupAuthPanel(mode);
+                showStartupAuthPanel(mode, message);
             else
-                showAuthPanel(mode);
-            if (!message.isEmpty()) {
-                m_authNote->setText(m_authNote->text() + QStringLiteral("\n\n") + message);
-                updateWindowSize();
-            }
+                showAuthPanel(mode, message);
         });
     connect(&m_session, &VaultSession::itemsUpdated, this, [this] {
         m_searchTexts.clear();
@@ -1526,7 +1544,7 @@ void QuickWindow::showQuick()
     m_session.prepareOnShow();
 }
 
-void QuickWindow::openSettings()
+void QuickWindow::openSettings(const QString& cliProviderId)
 {
     if (m_settingsOpen)
         return;
@@ -1535,7 +1553,7 @@ void QuickWindow::openSettings()
     if (m_settingsDialogStateCallback)
         m_settingsDialogStateCallback(true);
 
-    SettingsDialog dialog(isVisible() ? this : nullptr);
+    SettingsDialog dialog(isVisible() ? this : nullptr, cliProviderId);
     const int result = dialog.exec();
 
     // Always report the close first, whatever the outcome; settingsChanged follows only
@@ -1686,6 +1704,12 @@ void QuickWindow::updateAuthTexts()
     const VaultAuthDescriptor auth = currentAuthDescriptor();
     m_authBrowserLogin->setText(auth.externalLoginLabel);
     m_authBrowserLogin->setVisible(auth.showsExternalLoginButton);
+    const bool cliSetup = m_authMode == AuthMode::CliSetup;
+    const VaultProviderInfo provider = PasswordManager::providerInfo(m_session.providerId());
+    m_cliInstall->setText(QCoreApplication::translate("QuickWindow", "Official installation guide"));
+    m_cliInstall->setVisible(cliSetup && !provider.cliInstallUrl.isEmpty());
+    m_cliPath->setText(QCoreApplication::translate("QuickWindow", "Set CLI path"));
+    m_cliPath->setVisible(cliSetup && !provider.cliInstallUrl.isEmpty());
 
     {
         const QSignalBlocker blocker(m_authPasswordManager);
@@ -1733,12 +1757,16 @@ void QuickWindow::updateAuthTexts()
     m_authCancel->setText(QCoreApplication::translate("QuickWindow", "Cancel"));
 
     m_authTitle->setText(auth.title);
-    m_authNote->setText(auth.note);
+    m_authNote->setText(cliSetup || m_authMessage.isEmpty()
+        ? auth.note : auth.note + QStringLiteral("\n\n") + m_authMessage);
+    m_authNote->setToolTip(cliSetup ? m_authMessage.toHtmlEscaped() : QString());
     m_authSubmit->setText(auth.submitLabel);
 }
 
 VaultAuthDescriptor QuickWindow::currentAuthDescriptor() const
 {
+    if (m_authMode == AuthMode::CliSetup)
+        return m_session.authDescriptor(VaultAuthStage::CliSetup);
     return m_session.authDescriptor(
         m_authMode == AuthMode::Unlock ? VaultAuthStage::Unlock : VaultAuthStage::Login);
 }
@@ -2217,13 +2245,13 @@ void QuickWindow::focusAuthPrimaryInput()
     }
 }
 
-void QuickWindow::showStartupAuthPanel(AuthMode mode)
+void QuickWindow::showStartupAuthPanel(AuthMode mode, const QString& message)
 {
     applySettings();
     hideAuthPanel();
     m_search->setVisible(false);
     m_footer->setVisible(false);
-    showAuthPanel(mode);
+    showAuthPanel(mode, message);
 
     show();
     updateWindowSize();
@@ -2243,9 +2271,10 @@ void QuickWindow::showStartupAuthPanel(AuthMode mode)
     });
 }
 
-void QuickWindow::showAuthPanel(AuthMode mode)
+void QuickWindow::showAuthPanel(AuthMode mode, const QString& message)
 {
     m_authMode = mode;
+    m_authMessage = message;
     updateAuthTexts();
 
     const bool authVisible = mode != AuthMode::None;
@@ -2301,6 +2330,7 @@ void QuickWindow::showAuthPanel(AuthMode mode)
 void QuickWindow::hideAuthPanel()
 {
     m_authMode = AuthMode::None;
+    m_authMessage.clear();
     if (m_authPanel)
         m_authPanel->setVisible(false);
     if (m_authPassword)
@@ -2519,6 +2549,11 @@ void QuickWindow::submitAuth()
 {
     if (m_authMode == AuthMode::None || m_session.authenticating())
         return;
+
+    if (m_authMode == AuthMode::CliSetup) {
+        m_session.retryCli();
+        return;
+    }
 
     const VaultAuthDescriptor auth = currentAuthDescriptor();
     if (auth.submitVerifiesOnly()) {

@@ -186,6 +186,18 @@ void VaultSession::refresh(Presentation presentation)
     load(presentation, false);
 }
 
+void VaultSession::retryCli()
+{
+    if (m_ready || m_resetting || m_authenticating || m_endingSession)
+        return;
+    // A background probe may still be using the executable selected before installation.
+    if (m_working)
+        invalidate();
+    m_recovery.stop();
+    reloadSettings();
+    refresh();
+}
+
 void VaultSession::resume()
 {
     if (m_lockedIntentionally)
@@ -218,7 +230,9 @@ void VaultSession::publishStatus(const Result& result, Presentation presentation
     if (result.status.status == VaultStatus::Unlocked && result.available)
         return;
     if (presentation != Presentation::Silent || m_visible) {
-        if (!result.available || result.status.status == VaultStatus::Unauthenticated)
+        if (!result.available)
+            emit authRequired(VaultAuthStage::CliSetup, presentation, result.error);
+        else if (result.status.status == VaultStatus::Unauthenticated)
             emit authRequired(VaultAuthStage::Login, presentation, result.error);
         else if (result.status.status == VaultStatus::Locked)
             emit authRequired(VaultAuthStage::Unlock, presentation, result.error);

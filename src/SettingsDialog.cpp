@@ -60,7 +60,7 @@ int recommendedFontSize(const QString& languageCode)
 }
 }
 
-SettingsDialog::SettingsDialog(QWidget* parent)
+SettingsDialog::SettingsDialog(QWidget* parent, const QString& cliProviderId)
     : QDialog(parent)
 {
     setWindowTitle(QCoreApplication::translate("SettingsDialog", "peekpass Settings"));
@@ -357,9 +357,10 @@ SettingsDialog::SettingsDialog(QWidget* parent)
     note->setWordWrap(true);
     note->setObjectName("settingsNote");
 
+    const QString bwInstallUrl = PasswordManager::providerInfo(QStringLiteral("bitwarden")).cliInstallUrl;
     auto* cliDocs = new QLabel(
-        QString("%1 <a href=\"https://bitwarden.com/help/cli/\">https://bitwarden.com/help/cli/</a>")
-            .arg(QCoreApplication::translate("SettingsDialog", "Bitwarden CLI download and setup:")),
+        QString("%1 <a href=\"%2\">%2</a>")
+            .arg(QCoreApplication::translate("SettingsDialog", "Bitwarden CLI download and setup:"), bwInstallUrl),
         this);
     cliDocs->setObjectName("settingsLink");
     cliDocs->setTextFormat(Qt::RichText);
@@ -373,9 +374,10 @@ SettingsDialog::SettingsDialog(QWidget* parent)
     protonNote->setWordWrap(true);
     protonNote->setObjectName("settingsNote");
 
+    const QString protonInstallUrl = PasswordManager::providerInfo(QStringLiteral("protonpass")).cliInstallUrl;
     auto* protonCliDocs = new QLabel(
-        QString("%1 <a href=\"https://protonpass.github.io/pass-cli/get-started/installation/\">https://protonpass.github.io/pass-cli/get-started/installation/</a>")
-            .arg(QCoreApplication::translate("SettingsDialog", "Proton Pass CLI installation:")),
+        QString("%1 <a href=\"%2\">%2</a>")
+            .arg(QCoreApplication::translate("SettingsDialog", "Proton Pass CLI installation:"), protonInstallUrl),
         this);
     protonCliDocs->setObjectName("settingsLink");
     protonCliDocs->setTextFormat(Qt::RichText);
@@ -488,6 +490,8 @@ SettingsDialog::SettingsDialog(QWidget* parent)
     behaviorTab->addStretch(1);
 
     auto* bitwardenTab = makeTab(QCoreApplication::translate("SettingsDialog", "Bitwarden CLI"));
+    if (cliProviderId == QStringLiteral("bitwarden"))
+        tabs->setCurrentIndex(tabs->count() - 1);
     auto* bitwardenForm = makeGroup(QCoreApplication::translate("SettingsDialog", "Bitwarden CLI"), bitwardenTab);
     bitwardenForm->addRow(QCoreApplication::translate("SettingsDialog", "bw.exe location"), bwLayout);
     bitwardenTab->addWidget(note);
@@ -495,6 +499,8 @@ SettingsDialog::SettingsDialog(QWidget* parent)
     bitwardenTab->addStretch(1);
 
     auto* protonPassTab = makeTab(QCoreApplication::translate("SettingsDialog", "Proton Pass CLI"));
+    if (cliProviderId == QStringLiteral("protonpass"))
+        tabs->setCurrentIndex(tabs->count() - 1);
     auto* protonPassForm = makeGroup(QCoreApplication::translate("SettingsDialog", "Proton Pass CLI"), protonPassTab);
     protonPassForm->addRow(QCoreApplication::translate("SettingsDialog", "pass-cli location"), protonPassLayout);
     protonPassTab->addWidget(protonNote);

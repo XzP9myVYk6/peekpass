@@ -10,6 +10,7 @@ struct VaultProviderInfo
 {
     QString id;
     QString displayName;
+    QString cliInstallUrl;
     // Whether peekpass's "store session in Windows Credential Manager" preference applies.
     bool usesPeekPassSessionStorage = true;
     // Tooltip explaining why session storage does not apply (empty when it does).
@@ -29,11 +30,12 @@ enum class VaultAuthFlow
     PasswordUnlock
 };
 
-// What the current VaultStatus asks the user to do.
+// What the current connection state asks the user to do.
 enum class VaultAuthStage
 {
     Login,
-    Unlock
+    Unlock,
+    CliSetup
 };
 
 // Data describing how the auth panel must render for one provider and stage.

@@ -313,6 +313,26 @@ peekpass는 앱 폴더, Proton Pass 기본 설치 경로, PATH 순서로 확인�
 <context>
     <name>QuickWindow</name>
     <message>
+        <source>Set up %1 CLI</source>
+        <translation>%1 CLI 설정</translation>
+    </message>
+    <message>
+        <source>PeekPass could not find or run the CLI. Install it or set its path, then check again.</source>
+        <translation>PeekPass가 CLI를 찾거나 실행하지 못했습니다. CLI를 설치하거나 실행 파일 경로를 지정한 뒤 다시 확인하세요.</translation>
+    </message>
+    <message>
+        <source>Official installation guide</source>
+        <translation>공식 설치 안내</translation>
+    </message>
+    <message>
+        <source>Set CLI path</source>
+        <translation>CLI 경로 지정</translation>
+    </message>
+    <message>
+        <source>Check again</source>
+        <translation>다시 확인</translation>
+    </message>
+    <message>
         <source>(unnamed item)</source>
         <translation>(이름 없는 항목)</translation>
     </message>

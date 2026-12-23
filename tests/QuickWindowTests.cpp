@@ -11,6 +11,7 @@
 #include <QApplication>
 #include <QClipboard>
 #include <QComboBox>
+#include <QDialogButtonBox>
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFileInfo>
@@ -26,6 +27,7 @@
 #include <QTabWidget>
 #include <QTemporaryDir>
 #include <QThread>
+#include <QTimer>
 #include <QtConcurrent/QtConcurrentRun>
 #include <cstdio>
 
@@ -64,6 +66,63 @@ void snapshot(QWidget& widget, const QString& name)
 }
 
 namespace {
+void runCliSetupTest(const QString& providerId, const QString& cliPath)
+{
+    const bool proton = providerId == QStringLiteral("protonpass");
+    QTemporaryDir fixture;
+    check(fixture.isValid(), "Could not create an isolated CLI setup fixture.");
+    const QString missingCli = fixture.filePath(QStringLiteral("missing/cli.exe"));
+    AppSettings::setPasswordManagerType(providerId);
+    if (proton) {
+        AppSettings::setProtonPassProgramOverride(missingCli);
+        qputenv("PEEKPASS_FAKE_PASS_MODE", "unauthenticated");
+    } else {
+        AppSettings::setBwProgramOverride(missingCli);
+        qputenv("PEEKPASS_FAKE_BW_STATE", QFile::encodeName(fixture.filePath(QStringLiteral("bw-state"))));
+    }
+
+    QuickWindow window;
+    auto* install = window.findChild<QPushButton*>(QStringLiteral("cliInstallButton"));
+    auto* path = window.findChild<QPushButton*>(QStringLiteral("cliPathButton"));
+    auto* submit = window.findChild<QPushButton*>(QStringLiteral("authSubmitButton"));
+    auto* password = window.findChild<QLineEdit*>(QStringLiteral("authPasswordEdit"));
+    auto* browser = window.findChild<QPushButton*>(QStringLiteral("browserLoginButton"));
+    auto* provider = window.findChild<QComboBox*>(QStringLiteral("authPasswordManagerCombo"));
+    window.preloadVault();
+    check(until([&] { return install->isVisible() && path->isVisible(); }), "Missing CLI did not show setup at startup.");
+    check(provider->isVisible() && provider->currentData().toString() == providerId,
+        "CLI setup did not show the selected provider.");
+    check(!password->isVisible() && !browser->isVisible() && submit->text() == QStringLiteral("Check again"),
+        "CLI setup exposed login controls.");
+    submit->click();
+    check(until([&] { return submit->isEnabled() && install->isVisible(); }),
+        "A failed recheck did not return to CLI setup.");
+
+    QTimer::singleShot(0, &window, [&] {
+        auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        auto* tabs = dialog ? dialog->findChild<QTabWidget*>(QStringLiteral("settingsTabs")) : nullptr;
+        const QString expectedTab = proton ? QStringLiteral("Proton Pass CLI") : QStringLiteral("Bitwarden CLI");
+        check(tabs && tabs->tabText(tabs->currentIndex()) == expectedTab, "Set CLI path opened the wrong settings tab.");
+        auto* editor = tabs ? tabs->currentWidget()->findChild<QLineEdit*>() : nullptr;
+        auto* buttons = dialog ? dialog->findChild<QDialogButtonBox*>() : nullptr;
+        check(editor && buttons, "CLI path settings controls were missing.");
+        if (editor && buttons) {
+            editor->setText(cliPath);
+            buttons->button(QDialogButtonBox::Ok)->click();
+        } else if (dialog) {
+            dialog->reject();
+        }
+    });
+    path->click();
+    submit->click();
+    check(until([&] { return !install->isVisible() && !path->isVisible()
+        && (proton ? browser->isVisible() : password->isVisible()); }),
+        "Recheck with a valid CLI path did not show the appropriate login controls.");
+
+    qunsetenv("PEEKPASS_FAKE_PASS_MODE");
+    qunsetenv("PEEKPASS_FAKE_BW_STATE");
+}
+
 void activateShortcut(QLineEdit* search, int key, Qt::KeyboardModifiers modifiers)
 {
     QKeyEvent event(QEvent::KeyPress, key, modifiers);
@@ -402,7 +461,7 @@ int main(int argc, char* argv[])
     app.setQuitOnLastWindowClosed(false);
     app.setOrganizationName(QStringLiteral("peekpass-tests"));
     app.setApplicationName(QStringLiteral("quick-window-tests"));
-    if (app.arguments().size() != 2)
+    if (app.arguments().size() != 3)
         return 2;
     QTemporaryDir settingsDirectory;
     check(settingsDirectory.isValid(), "Could not create isolated settings.");
@@ -416,6 +475,9 @@ int main(int argc, char* argv[])
     AppSettings::setCloseOnFocusLoss(false);
     AppSettings::setLanguage(QStringLiteral("en"));
     AppSettings::setTheme(QStringLiteral("dark"));
+    runCliSetupTest(QStringLiteral("protonpass"), QFileInfo(app.arguments().at(1)).absoluteFilePath());
+    runCliSetupTest(QStringLiteral("bitwarden"), QFileInfo(app.arguments().at(2)).absoluteFilePath());
+    AppSettings::setPasswordManagerType(QStringLiteral("protonpass"));
     runWindowTests();
 
     QTemporaryDir runtimeDirectory;

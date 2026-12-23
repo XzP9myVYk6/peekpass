@@ -19,7 +19,7 @@ class QSpinBox;
 class SettingsDialog : public QDialog
 {
 public:
-    explicit SettingsDialog(QWidget* parent = nullptr);
+    explicit SettingsDialog(QWidget* parent = nullptr, const QString& cliProviderId = {});
     bool logoutRequested() const;
     QString logoutPasswordManagerType() const;
     bool resetRequested() const;

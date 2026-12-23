@@ -221,7 +221,7 @@ if(BUILD_TESTING)
     )
     set_tests_properties(proton_pass_client PROPERTIES TIMEOUT 30)
     add_test(NAME quick_window
-        COMMAND peekpass_ui_tests "$<TARGET_FILE:peekpass_fake_pass_cli>"
+        COMMAND peekpass_ui_tests "$<TARGET_FILE:peekpass_fake_pass_cli>" "$<TARGET_FILE:peekpass_fake_bw_cli>"
     )
     set_tests_properties(quick_window PROPERTIES TIMEOUT 60 ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
     add_test(NAME vault_item_detail COMMAND peekpass_vault_item_detail_tests)

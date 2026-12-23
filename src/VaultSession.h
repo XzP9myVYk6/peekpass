@@ -31,6 +31,7 @@ public:
     void prepareOnShow();
     void preload();
     void refresh(Presentation presentation = Presentation::Interactive);
+    void retryCli();
     void sync(bool quiet = false);
     void login(VaultCredentials credentials);
     void unlock(QString password);
